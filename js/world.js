@@ -4,8 +4,8 @@
   const CG = window.CG;
   const { part, merge, noise, smooth, lerp } = CG;
 
-  const LAKE = { x: 15, z: -50, r: 22 };
-  const WATER_Y = -0.55, ROAM = 20; // ROAM: bán kính vùng người chơi đi được
+  const { area: AREA, lake: LAKE, beach: BEACH, stones: STONES, boat: BOAT, mounds: MOUNDS } = CG.MAP; // số liệu nằm ở js/map.js
+  const WATER_Y = -0.55;
   const SUN = new THREE.Vector3(-0.72, 0.5, -0.32).normalize(); // hướng mặt trời hoặc mặt trăng, đổi theo giờ
 
   // Bảng màu ba thời điểm: 0 = ngày, 1 = hoàng hôn, 2 = đêm. Giá trị ở giữa được pha dần.
@@ -34,10 +34,16 @@
     const d = Math.hypot(x, z);
     let h = 0.5 + noise(x * 0.035 + 40, z * 0.035 + 40) * 2.4 + noise(x * 0.1, z * 0.1) * 0.35;
     h += 1.3 * Math.exp(-(d * d) / 160);                       // gò đất người chơi đứng
+    for (const m of MOUNDS) h += m.high * Math.exp(-((x - m.x) * (x - m.x) + (z - m.z) * (z - m.z)) / (2 * m.wide * m.wide));
     h += smooth(80, 210, d) * noise(x * 0.013 + 9, z * 0.013) * 26; // đồi xa
     const ld = Math.hypot(x - LAKE.x, z - LAKE.z) + (noise(x * 0.12, z * 0.12) - 0.5) * 5;
     return lerp(-2.6, h, smooth(LAKE.r - 6, LAKE.r + 9, ld));
   }
+
+  // Mức cát và đá ở một điểm, từ 0 tới 1, mép loang lổ tự nhiên.
+  const ragged = (x, z) => (noise(x * 0.35 + 11, z * 0.35 + 5) - 0.5) * 0.35;
+  const sandAt = (x, z) => 1 - smooth(0.75, 1.05, Math.hypot((x - BEACH.x) / BEACH.rx, (z - BEACH.z) / BEACH.rz) + ragged(x, z));
+  const stoneAt = (x, z) => 1 - smooth(0.75, 1.1, Math.hypot(x - STONES.x, z - STONES.z) / STONES.r + ragged(x, z));
 
   const lambert = (o) => new THREE.MeshLambertMaterial(Object.assign({ vertexColors: true }, o));
 
@@ -94,13 +100,18 @@
     const g = new THREE.PlaneGeometry(560, 560, 190, 190);
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position, col = new Float32Array(p.count * 3);
-    const c = new THREE.Color(), dry = new THREE.Color(0x9a9a48), lush = new THREE.Color(0x557f35),
-      sand = new THREE.Color(0xcdb57f), mud = new THREE.Color(0x4d5a3e);
+    const c = new THREE.Color(), tone = new THREE.Color(), dry = new THREE.Color(0x9a9a48), lush = new THREE.Color(0x557f35),
+      sand = new THREE.Color(0xcdb57f), mud = new THREE.Color(0x4d5a3e), beach = new THREE.Color(0xe0c98f), gravel = new THREE.Color(0x8f8b7d);
+    // Lưới dày ở giữa (khoảng 1 m) và thưa dần ra xa, số tam giác không đổi.
+    const spread = (v) => { const u = v / 280; return 280 * u * (0.35 + 0.65 * u * u); };
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), z = p.getZ(i), h = heightAt(x, z);
-      p.setY(i, h);
+      const x = spread(p.getX(i)), z = spread(p.getZ(i)), h = heightAt(x, z);
+      p.setXYZ(i, x, h, z);
       c.copy(lush).lerp(dry, smooth(0.3, 0.75, noise(x * 0.045 + 7, z * 0.045 + 3)));
       c.multiplyScalar(0.86 + noise(x * 0.4, z * 0.4) * 0.28);
+      const tint = 0.9 + noise(x * 0.9, z * 0.9) * 0.2;
+      c.lerp(tone.copy(gravel).multiplyScalar(tint), stoneAt(x, z) * 0.9);
+      c.lerp(tone.copy(beach).multiplyScalar(tint), sandAt(x, z));
       if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 14) {
         c.lerp(sand, 1 - smooth(-0.2, 0.55, h));
         c.lerp(mud, 1 - smooth(-1.6, -0.6, h));
@@ -220,7 +231,7 @@
     const grass = scatter(scene, bladeGeometry(5, 0.035, 0.5, 0x456f2c, 0xa3c05c, rng), mat, 30000, (r) => {
       const a = r() * Math.PI * 2, d = 0.8 + Math.pow(r(), 0.8) * 74;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (!dry(x, z, 0.5)) return null;
+      if (!dry(x, z, 0.5) || sandAt(x, z) > r() * 0.7 || stoneAt(x, z) > 0.15 + r() * 0.8) return null;
       c.copy(A).lerp(B, smooth(0.3, 0.8, noise(x * 0.045 + 7, z * 0.045 + 3)));
       return { x, z, s: 0.65 + r() * 0.7 + noise(x * 0.2, z * 0.2) * 0.4, c: c.clone() };
     }, rng);
@@ -238,7 +249,7 @@
     scatter(scene, flower, windMaterial(time, 0.16), 1100, (r) => {
       const a = r() * Math.PI * 2, d = 3 + Math.pow(r(), 0.7) * 60;
       const x = Math.cos(a) * d, z = Math.sin(a) * d, n = noise(x * 0.09 + 60, z * 0.09);
-      if (n < 0.55 || !dry(x, z, 0.6)) return null;
+      if (n < 0.55 || !dry(x, z, 0.6) || sandAt(x, z) > 0.2 || stoneAt(x, z) > 0.3) return null;
       const f = { x, z, s: 0.6 + r() * 0.5, c: tones[Math.floor(noise(x * 0.06, z * 0.06 + 90) * 4.99)] };
       spots.push({ x, z, s: f.s });
       return f;
@@ -256,7 +267,7 @@
     scatter(scene, reed, windMaterial(time, 0.035), 420, (r) => {
       const a = r() * Math.PI * 2, d = LAKE.r - 3 + r() * 9;
       const x = LAKE.x + Math.cos(a) * d, z = LAKE.z + Math.sin(a) * d, h = heightAt(x, z);
-      if (h < WATER_Y - 0.45 || h > WATER_Y + 0.5 || noise(x * 0.16, z * 0.16 + 30) < 0.47) return null;
+      if (h < WATER_Y - 0.45 || h > WATER_Y + 0.5 || noise(x * 0.16, z * 0.16 + 30) < 0.47 || sandAt(x, z) > 0.2) return null;
       return { x, z, s: 0.8 + r() * 0.6 };
     }, rng);
     return grass;
@@ -295,7 +306,7 @@
       const im = scatter(scene, geo, mat, n, (r) => {
         const a = r() * Math.PI * 2, d = 26 + Math.pow(r(), 0.8) * 120;
         const x = Math.cos(a) * d, z = Math.sin(a) * d;
-        if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 9 || Math.hypot(x + 46, z + 62) < 14) return null;
+        if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 9 || Math.hypot(x + 46, z + 62) < 14 || sandAt(x, z) > 0.1 || stoneAt(x, z) > 0.1) return null;
         if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 8)) return null;
         const s = (k ? 1 : 1.15) * (0.85 + r() * 0.6);
         trees.push({ x, z, r: 0.6 * s });
@@ -322,11 +333,11 @@
       }
       return merge(parts, true);
     });
-    for (let tries = 0; bushes.length < 44 && tries < 4000; tries++) {
+    for (let tries = 0; bushes.length < 52 && tries < 5000; tries++) {
       // 2/3 số bụi nằm phía trước (hướng hồ), rải từ gần tới xa.
       const a = tries % 3 ? -Math.PI / 2 + (rng() - 0.5) * 2.5 : rng() * Math.PI * 2;
-      const d = 11 + Math.pow(rng(), 0.85) * 52, x = Math.cos(a) * d, z = Math.sin(a) * d;
-      if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 5.5 || !dry(x, z, 0.6)) continue;
+      const d = 11 + Math.pow(rng(), 0.85) * 66, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 5.5 || !dry(x, z, 0.6) || sandAt(x, z) > 0.3 || stoneAt(x, z) > 0.2) continue;
       if (bushes.some((b) => Math.hypot(b.x - x, b.z - z) < 5.5)) continue;
       if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 3)) continue;
       const s = 0.95 + rng() * 0.5, mesh = new THREE.Mesh(variants[bushes.length % 4], mat);
@@ -377,7 +388,7 @@
     return { rotor, winMat };
   }
 
-  function buildProps(scene, rng, solids) {
+  function buildProps(scene, rng, solids, hard) {
     const box = new THREE.BoxGeometry(1, 1, 1), parts = [];
     // Hàng rào gỗ chạy bên trái.
     let prev = null;
@@ -400,6 +411,36 @@
       if (s > 0.35) solids.push({ ax: x, az: z, x, z, r: s * 0.95 + 0.3 });
       parts.push(part(rock, rng() < 0.5 ? 0x8f8d84 : 0xa39f92, [x, heightAt(x, z) + s * 0.15, z], [rng() * 3, rng() * 3, 0], [s, s * 0.7, s * 0.9]));
     }
+    // Bãi đá: tảng lớn chừa lối đi ở giữa, xen đá vụn.
+    const big = [], grey = [0x8f8d84, 0xa39f92, 0x7c7a72, 0xb0aa9a];
+    for (let i = 0; i < 400 && big.length < 20; i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()) * STONES.r, x = STONES.x + Math.cos(a) * d, z = STONES.z + Math.sin(a) * d;
+      const s = 0.5 + rng() * rng() * 1.5, r = s * 0.95 + 0.3;
+      if (big.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + r + 0.7)) continue;
+      big.push({ x, z, r });
+      solids.push({ ax: x, az: z, x, z, r });
+      hard.push({ x, z, r: s });
+      parts.push(part(rock, grey[big.length % 4], [x, heightAt(x, z) + s * 0.25, z], [rng() * 3, rng() * 3, 0], [s, s * (0.7 + rng() * 0.5), s * 0.92]));
+    }
+    for (let i = 0; i < 90; i++) {
+      const a = rng() * 6.28, d = Math.sqrt(rng()), s = 0.06 + rng() * 0.14, shell = i < 24;
+      const x = shell ? BEACH.x + Math.cos(a) * d * BEACH.rx * 0.8 : STONES.x + Math.cos(a) * d * STONES.r, z = shell ? BEACH.z + Math.sin(a) * d * BEACH.rz * 0.8 : STONES.z + Math.sin(a) * d * STONES.r;
+      parts.push(part(rock, shell ? [0xfff1dc, 0xf3b9a4, 0xe8d9c0][i % 3] : grey[i % 4], [x, heightAt(x, z) + s * 0.3, z], [rng() * 3, rng() * 3, 0], shell ? [s * 0.8, s * 0.4, s * 0.6] : [s, s * 0.7, s]));
+    }
+    // Thuyền gỗ kéo lên bãi cát.
+    const bx = BOAT.x, bz = BOAT.z, by = heightAt(bx, bz), wood = [0x9c5f34, 0x7d4a28, 0xc98f55];
+    const plank = (color, p, r, s) => { const c = Math.cos(0.5), n = Math.sin(0.5); parts.push(part(box, color, [bx + p[0] * c + p[2] * n, by + p[1], bz - p[0] * n + p[2] * c], [r[0], r[1] + 0.5, r[2]], s)); };
+    plank(wood[1], [0, 0.12, 0], [0, 0, 0], [0.9, 0.12, 3.0]);
+    for (const s of [-1, 1]) {
+      plank(wood[0], [s * 0.58, 0.38, 0], [0, 0, -s * 0.35], [0.09, 0.62, 2.7]);
+      plank(wood[0], [s * 0.3, 0.4, 1.62], [0, -s * 0.85, 0], [0.09, 0.58, 0.95]);
+    }
+    plank(wood[0], [0, 0.4, -1.38], [0, 0, 0], [1.2, 0.58, 0.09]);
+    plank(wood[2], [0, 0.45, -0.5], [0, 0, 0], [1.15, 0.07, 0.34]);
+    plank(wood[2], [0, 0.45, 0.65], [0, 0, 0], [1.15, 0.07, 0.34]);
+    solids.push({ ax: bx - Math.sin(0.5), az: bz - Math.cos(0.5), x: bx + Math.sin(0.5), z: bz + Math.cos(0.5), r: 1.15 });
+    hard.push({ x: bx, z: bz, r: 1.2 });
+
     const m = new THREE.Mesh(merge(parts, true), lambert());
     m.castShadow = m.receiveShadow = true;
     scene.add(m);
@@ -407,14 +448,15 @@
 
   // Cọc gỗ thấp căng dây quanh vùng đi được, để thấy rõ đâu là giới hạn.
   function buildRing(scene) {
-    const box = new THREE.BoxGeometry(1, 1, 1), tri = new THREE.ConeGeometry(1, 1, 3), parts = [], N = 44, R = ROAM + 0.9;
-    const at = (i) => { const a = i / N * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R; return { a, x, z, y: heightAt(x, z) }; };
+    const box = new THREE.BoxGeometry(1, 1, 1), tri = new THREE.ConeGeometry(1, 1, 3), parts = [], N = Math.round(AREA.r * 2.2), R = AREA.r + 0.9, ball = new THREE.SphereGeometry(1, 10, 8);
+    const at = (i) => { const a = i / N * Math.PI * 2, x = AREA.x + Math.cos(a) * R, z = AREA.z + Math.sin(a) * R, h = heightAt(x, z), wet = h < WATER_Y; return { a, x, z, wet, y: h, top: wet ? WATER_Y + 0.08 : h + 0.78 }; };
     for (let i = 0; i < N; i++) {
       const p = at(i), q = at(i + 1), dx = q.x - p.x, dz = q.z - p.z, L = Math.hypot(dx, dz);
-      parts.push(part(box, 0x8a6a47, [p.x, p.y + 0.4, p.z], [0, -p.a, 0], [0.11, 1.0, 0.11]));
-      const rope = [0, Math.atan2(-dz, dx), Math.atan2(q.y - p.y, L)];
-      parts.push(part(box, 0xe9dcb0, [(p.x + q.x) / 2, (p.y + q.y) / 2 + 0.78, (p.z + q.z) / 2], rope, [L, 0.035, 0.035]));
-      for (const t of [0.25, 0.5, 0.75]) parts.push(part(tri, t === 0.5 ? 0xf6f1e0 : 0xe2412f, [p.x + dx * t, p.y + (q.y - p.y) * t + 0.67, p.z + dz * t], [Math.PI, rope[1], 0], [0.09, 0.2, 0.02]));
+      if (p.wet) parts.push(part(ball, i % 2 ? 0xf47b20 : 0xf6f1e0, [p.x, WATER_Y + 0.1, p.z], null, 0.24)); // dưới nước thì dùng phao
+      else parts.push(part(box, 0x8a6a47, [p.x, p.y + 0.4, p.z], [0, -p.a, 0], [0.11, 1.0, 0.11]));
+      const rope = [0, Math.atan2(-dz, dx), Math.atan2(q.top - p.top, L)];
+      parts.push(part(box, 0xe9dcb0, [(p.x + q.x) / 2, (p.top + q.top) / 2, (p.z + q.z) / 2], rope, [L, 0.035, 0.035]));
+      if (!p.wet && !q.wet) for (const t of [0.25, 0.5, 0.75]) parts.push(part(tri, t === 0.5 ? 0xf6f1e0 : 0xe2412f, [p.x + dx * t, p.top + (q.top - p.top) * t - 0.11, p.z + dz * t], [Math.PI, rope[1], 0], [0.09, 0.2, 0.02]));
     }
     const m = new THREE.Mesh(merge(parts, true), lambert());
     m.castShadow = true;
@@ -492,9 +534,11 @@
     const bushes = buildBushes(scene, trees, rng);
     const { rotor, winMat } = buildFarm(scene);
     const solids = bushes.map((b) => ({ ax: b.x, az: b.z, x: b.x, z: b.z, r: b.s * 1.3 + 0.35 }));
-    buildProps(scene, rng, solids);
+    trees.forEach((t) => solids.push({ ax: t.x, az: t.z, x: t.x, z: t.z, r: t.r + 0.35 }));
+    const hard = trees.map((t) => ({ x: t.x, z: t.z, r: t.r })); // vật mà gà và rắn phải đi vòng
+    buildProps(scene, rng, solids, hard);
     buildRing(scene);
-    const near = solids.filter((o) => CG.segDist(o.ax, o.az, o.x, o.z, 0, 0) < ROAM + o.r);
+    const near = solids.filter((o) => CG.segDist(o.ax, o.az, o.x, o.z, AREA.x, AREA.z) < AREA.r + o.r);
     const birds = buildBirds(scene);
 
     const starPts = [], flyPts = [], A0 = new THREE.Vector3(), moonDir = new THREE.Vector3(...DIRS.moon).normalize();
@@ -557,7 +601,14 @@
         }
         return hit;
       },
-      ROAM, LAKE, WATER_Y, SUN, heightAt, bushes, trees, sun, hemi, setTime,
+      // Rắn trườn vòng qua đá và gốc cây.
+      goRound(p) {
+        for (const o of hard) {
+          const ex = p.x - o.x, ez = p.z - o.z, d = Math.hypot(ex, ez), r = o.r + 0.25;
+          if (d < r && d > 0) { p.x = o.x + ex / d * r; p.z = o.z + ez / d * r; }
+        }
+      },
+      AREA, hard, LAKE, WATER_Y, SUN, heightAt, sandAt, stoneAt, bushes, trees, sun, hemi, setTime,
       get hour() { return hour; },
       get dark() { return smooth(1.15, 1.9, hour); },
       isWater: (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 9 && heightAt(x, z) < WATER_Y,

@@ -140,13 +140,13 @@
 
     // Chọn bụi khác để chạy tới, tránh băng qua hồ và thân cây.
     chooseTarget() {
-      const { world } = this.game, { LAKE, bushes, trees } = world, p = this.pos;
+      const { world } = this.game, { LAKE, bushes, hard } = world, p = this.pos;
       const ok = bushes.filter((b) => {
         const d = Math.hypot(b.x - p.x, b.z - p.z);
         return b !== this.bush && d > 7 && d < 34 &&
           CG.segDist(p.x, p.z, b.x, b.z, LAKE.x, LAKE.z) > LAKE.r + 4 &&
           CG.segDist(p.x, p.z, b.x, b.z, this.game.player.x, this.game.player.z) > 4 &&
-          !trees.some((t) => CG.segDist(p.x, p.z, b.x, b.z, t.x, t.z) < t.r + 0.5);
+          !hard.some((t) => CG.segDist(p.x, p.z, b.x, b.z, t.x, t.z) < t.r + 0.5);
       });
       this.targetBush = ok.length ? pick(ok) : this.bush;
       this.target = this.targetBush;
@@ -273,7 +273,7 @@
           // Đi vòng nếu hồ chắn giữa trùm và người chơi.
           let tx = p.x, tz = p.z;
           const L = W.LAKE;
-          if (CG.segDist(this.pos.x, this.pos.z, tx, tz, L.x, L.z) < L.r + 5) {
+          if (!W.isWater(tx, tz) && CG.segDist(this.pos.x, this.pos.z, tx, tz, L.x, L.z) < L.r + 5 && Math.hypot(tx - L.x, tz - L.z) > L.r + 5) { // người chơi lội xuống hồ thì trùm cũng lội theo
             const a0 = Math.atan2(this.pos.z - L.z, this.pos.x - L.x), a1 = Math.atan2(p.z - L.z, p.x - L.x);
             const a = a0 + Math.sign(CG.wrapAngle(a1 - a0) || 1) * 0.4;
             tx = L.x + Math.cos(a) * (L.r + 8); tz = L.z + Math.sin(a) * (L.r + 8);

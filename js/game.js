@@ -4,7 +4,7 @@
   const CG = window.CG, { clamp, lerp, rand, pick } = CG;
   const $ = (id) => document.getElementById(id);
 
-  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, EYE = 1.75;
+  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, EYE = 1.75, WADE = 0.95;
   const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45, SNAKE_FIRST = 5;
   // Số liệu luật chơi, trang hướng dẫn đọc thẳng từ đây.
   const RULES = {
@@ -56,7 +56,7 @@
   const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
   let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0;
   const fire = { mouse: false, left: false, right: false }; // các nguồn đang giữ cò
-  let atEdge = false, spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
+  let atEdge = false, wadeT = 0, spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
   document.body.classList.toggle('touch', isTouch);
 
   // ---------- Kích thước và chất lượng ----------
@@ -174,13 +174,14 @@
     const cp = Math.cos(player.pitch);
     return dir.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
   }
-  function blocked(to) { // đồi đất che khuất mục tiêu
+  function hill(from, x, y, z) { // đồi đất che khuất đường nhìn tới một điểm
     for (let i = 1; i < 24; i++) {
-      q.copy(eye).lerp(to, i / 24);
-      if (world.heightAt(q.x, q.z) > q.y + 0.15) return true;
+      const t = i / 24;
+      if (world.heightAt(lerp(from.x, x, t), lerp(from.z, z, t)) > lerp(from.y, y, t) + 0.15) return true;
     }
     return false;
   }
+  const blocked = (to) => hill(eye, to.x, to.y, to.z);
   function groundHit(d) {
     let prev = 0;
     for (let t = 0.8; t < RANGE; t += 0.6 + t * 0.02) {
@@ -323,8 +324,10 @@
   function pickBush() {
     const free = world.bushes.filter((b) => { const d = Math.hypot(b.x - player.x, b.z - player.z); return !b.busy && d > 9 && d < 66; });
     // Đa số chui ra trong tầm nhìn, đôi khi ở sau lưng để phải lắng nghe.
-    const seen = free.filter((b) => Math.abs(CG.wrapAngle(Math.atan2(-(b.x - player.x), -(b.z - player.z)) - player.yaw)) < 0.85);
-    return seen.length && Math.random() < 0.82 ? pick(seen) : free.length ? pick(free) : null;
+    // Bụi bị gò hay bờ hồ che thì để sau cùng, vì gà ở đó không bắn được.
+    const open = free.filter((b) => !hill(camera.position, b.x, world.heightAt(b.x, b.z) + 0.86, b.z));
+    const seen = open.filter((b) => Math.abs(CG.wrapAngle(Math.atan2(-(b.x - player.x), -(b.z - player.z)) - player.yaw)) < 0.85);
+    return seen.length && Math.random() < 0.82 ? pick(seen) : open.length ? pick(open) : free.length ? pick(free) : null;
   }
   function chooseType() {
     const L = game.level, w = { white: 10, brown: 2 + L * 1.6, flyer: 2.5 + L * 1.5, swimmer: 2.6, gold: 0.5 + L * 0.12 };
@@ -612,18 +615,21 @@
     let s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + touch.mx;
     const l = Math.hypot(f, s);
     if (l > 1) { f /= l; s /= l; }
-    const sp = lerp(5, 2.2, zoom), sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), k = Math.min(1, dt * 10);
+    const deep = clamp((world.WATER_Y - world.heightAt(player.x, player.z)) / WADE, 0, 1); // lội nước thì chậm lại
+    const sp = lerp(5, 2.2, zoom) * lerp(1, 0.55, deep), sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), k = Math.min(1, dt * 10);
     vx = lerp(vx, (-sy * f + cy * s) * sp, k);
     vz = lerp(vz, (-cy * f - sy * s) * sp, k);
     let x = player.x + vx * dt, z = player.z + vz * dt;
-    const d = Math.hypot(x, z);
-    if (d > world.ROAM && vx * x + vz * z > 0.5) { if (!atEdge && toastT <= 0) toast('Hết khu vực săn'); atEdge = true; } else if (d < world.ROAM - 2) atEdge = false;
+    const A = world.AREA, d = Math.hypot(x - A.x, z - A.z);
+    if (d > A.r && vx * (x - A.x) + vz * (z - A.z) > 0.5) { if (!atEdge && toastT <= 0) toast('Hết khu vực săn'); atEdge = true; } else if (d < A.r - 2) atEdge = false;
     // Trượt dọc theo bụi, đá, hàng rào; hai lượt để xử lý chỗ các vật sát nhau.
     const pos = { x, z };
-    for (let i = 0; i < 2; i++) { world.pushOut(pos); const e = Math.hypot(pos.x, pos.z); if (e > world.ROAM) { pos.x *= world.ROAM / e; pos.z *= world.ROAM / e; } }
+    for (let i = 0; i < 2; i++) { world.pushOut(pos); const ex = pos.x - A.x, ez = pos.z - A.z, e = Math.hypot(ex, ez); if (e > A.r) { pos.x = A.x + ex * A.r / e; pos.z = A.z + ez * A.r / e; } }
     if (world.pushOut({ x: pos.x, z: pos.z })) { vx = vz = 0; } // góc hẹp: đứng yên thay vì rung
     else { player.x = pos.x; player.z = pos.z; }
-    return Math.hypot(vx, vz) > 0.6;
+    const go = Math.hypot(vx, vz) > 0.6;
+    if (deep > 0.1 && go && (wadeT -= dt) <= 0) { wadeT = 0.55; fx.ripple(player.x, player.z, 1.8); audio.wade(player); }
+    return go;
   }
 
   function tick(dt) {
@@ -664,7 +670,8 @@
 
     const fov = lerp(FOV, ZOOM_FOV, zoom);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    camera.position.set(player.x, world.heightAt(player.x, player.z) + EYE + (moving ? Math.sin(weapon.bob) * 0.035 : 0), player.z);
+    // Chỗ nước sâu thì nổi, đầu luôn ở trên mặt nước.
+    camera.position.set(player.x, Math.max(world.heightAt(player.x, player.z), world.WATER_Y - WADE) + EYE + (moving ? Math.sin(weapon.bob) * 0.035 : 0), player.z);
     const j = shake * shake * 0.03;
     camera.rotation.set(player.pitch + rand(-j, j), player.yaw + rand(-j, j), rand(-j, j) * 0.6);
     camera.updateMatrixWorld();

@@ -106,6 +106,7 @@
       block: on((t) => { const d = out(null, 0.4); tone(d, 'triangle', 1250, 880, t, 0.35, 0.8); tone(d, 'square', 2100, 1700, t, 0.1, 0.25); }),
       stomp: on((t, pos) => tone(out(pos, 0.9), 'sine', 75, 32, t, 0.22, 1)),
       twinkle: on((t, pos) => { const d = out(pos, 0.4); [1318, 1568, 2093, 2637].forEach((f, i) => tone(d, 'triangle', f, f, t + i * 0.07, 0.2, 0.5)); }),
+      wade: on((t, pos) => hiss(out(pos, 0.3), 'bandpass', 700, 1500, t, 0.3, 0.8, 0.7)),
       splash: on((t, pos) => hiss(out(pos, 0.7), 'bandpass', 900, 2400, t, 0.4, 0.8, 0.6)),
       ding: on((t, n) => { const f = 620 * Math.pow(2, Math.min(n, 14) / 12); tone(out(null, 0.2), 'triangle', f, f, t, 0.16, 0.8); }),
       power: on((t) => { const d = out(null, 0.3); [523, 659, 784, 1047].forEach((f, i) => tone(d, 'triangle', f, f, t + i * 0.06, 0.22, 0.7)); }),

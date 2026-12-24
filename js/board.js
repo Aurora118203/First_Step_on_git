@@ -157,6 +157,11 @@
           card(P.shield.icon, 'Khiên', '', `Đỡ trọn 1 lần bị tấn công. Giữ được tối đa ${R.shield} khiên.`),
           card(P.immune.icon, 'Miễn thương', '', `Không mất máu trong ${R.immune} giây.`)
         ]),
+        section('Khu săn', [lines([
+          'Hàng cọc dây cờ và phao là ranh giới. Bên trong có bãi cát, bãi đá, vài gò đất và một góc hồ.',
+          'Đứng trên gò thì nhìn xa hơn. Gà có thể khuất sau gò, bước sang bên để thấy.',
+          'Lội được xuống hồ nhưng đi chậm gần một nửa. Rắn và Gà trùm vẫn đuổi theo dưới nước.'
+        ])]),
         section('Rắn hoạt động thế nào', [lines([
           'Bụi rung kèm tiếng xì xì là rắn sắp chui ra. Mũi tên đỏ quanh tâm ngắm chỉ hướng con rắn ngoài tầm nhìn.',
           'Tới gần, rắn ngóc đầu một nhịp rồi lao vào cắn, mất 1 máu. Bắn trúng trước lúc đó là an toàn.',

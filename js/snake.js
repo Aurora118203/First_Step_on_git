@@ -101,6 +101,7 @@
         this.heading += CG.wrapAngle(aim + sway - this.heading) * Math.min(1, dt * 10);
         this.pos.x += Math.sin(this.heading) * this.speed * dt;
         this.pos.z += Math.cos(this.heading) * this.speed * dt;
+        g.world.goRound(this.pos);
         if (g.world.isWater(this.pos.x, this.pos.z) && Math.random() < dt * 5) g.fx.ripple(this.pos.x, this.pos.z, 0.8);
         if ((this.hissT -= dt) <= 0) { this.hissT = 1.1; g.audio.hiss(this.pos, 0.6); }
         if (d < STRIKE_AT) { this.state = 'coil'; this.until = this.t + 0.42; g.audio.hiss(this.pos, 1); }
