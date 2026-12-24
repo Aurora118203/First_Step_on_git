@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "scores": {
+      "$mode": {
+        ".read": "$mode === 'time' || $mode === 'snake'",
+        ".indexOn": "s",
+        "$id": {
+          ".write": "($mode === 'time' || $mode === 'snake') && !data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['n', 's', 'p', 'd'])",
+          "n": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 14" },
+          "s": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 1000000" },
+          "p": { ".validate": "newData.isString() && newData.val().length === 16" },
+          "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000" },
+          "t": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000" },
+          "d": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

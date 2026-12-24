@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="Săn Gà">
     <meta name="theme-color" content="#3f7d2c">
     <!-- Tăng số v mỗi lần cập nhật để trình duyệt không dùng lại bản cũ -->
-    <link rel="stylesheet" href="css/style.css?v=4">
+    <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
@@ -43,15 +43,21 @@
 
     <button id="muteBtn" aria-label="Bật tắt âm thanh">🔊</button>
 
-    <section id="menu" class="panel">
+    <section id="menu" class="panel duo">
+        <div class="head">
         <h1>Săn Gà Thảo Nguyên</h1>
         <div class="seg" id="modes" role="group" aria-label="Chế độ chơi">
             <button data-mode="time">⏱️ Tính giờ</button>
             <button data-mode="snake">🐍 Sinh tồn</button>
         </div>
         <p class="lead" id="lead"></p>
+        <label id="nameRow">Nickname <input id="nameInput" type="text" maxlength="14" placeholder="Tên trên bảng xếp hạng" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-describedby="nameHint"></label>
+        <p id="nameHint" role="alert"></p>
         <button id="startBtn" class="main">Bắt đầu</button>
-        <div class="links"><button data-info="board">🏆 Bảng điểm</button><button data-info="guide">📖 Hướng dẫn</button></div>
+        </div>
+        <aside class="rank" aria-label="Bảng xếp hạng"><h2>🏆 Bảng xếp hạng <small class="rankMode"></small></h2><div class="rankList"></div></aside>
+        <div class="rest">
+        <div class="links"><button data-info="board">🏆 Bảng điểm</button><button data-info="guide">📖 Hướng dẫn</button><button data-info="faces">😀 Gắn mặt bạn bè</button></div>
         <ul class="keys desk">
             <li><kbd>Chuột</kbd> nhìn và bắn</li>
             <li><kbd>Chuột phải</kbd> ngắm xa</li>
@@ -77,7 +83,7 @@
             </select></label>
             <label><input class="quality" type="checkbox"> Đồ họa cao</label>
         </div>
-        <p class="foot">Kỷ lục: <b class="best">0</b></p>
+        </div>
     </section>
 
     <section id="pause" class="panel" hidden>
@@ -101,11 +107,14 @@
         </div>
     </section>
 
-    <section id="gameOver" class="panel" hidden>
+    <section id="gameOver" class="panel duo" hidden>
+        <div class="head">
         <h1 id="overTitle">Hết giờ!</h1>
         <p id="record" hidden>Kỷ lục mới!</p>
         <p class="big"><span id="finalScore">0</span> điểm</p>
-        <label id="rankRow" hidden><span id="rank"></span> <input id="nameInput" type="text" maxlength="14" placeholder="Tên của bạn" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
+        </div>
+        <aside class="rank" aria-label="Bảng xếp hạng"><h2>🏆 Bảng xếp hạng <small class="rankMode"></small></h2><div class="rankList"></div></aside>
+        <div class="rest">
         <div id="stats"></div>
         <button id="playAgain" class="main">Chơi lại</button>
         <div class="links"><button data-info="board">🏆 Bảng điểm</button><button class="toMenu">Đổi chế độ</button></div>
@@ -117,12 +126,14 @@
                 <option value="night">Ban đêm</option>
             </select></label>
         </div>
+        </div>
     </section>
 
     <section id="info" class="panel" hidden>
         <div class="seg" id="infoTabs" role="group" aria-label="Mục">
             <button data-tab="board">🏆 Bảng điểm</button>
             <button data-tab="guide">📖 Hướng dẫn</button>
+            <button data-tab="faces">😀 Gắn mặt</button>
         </div>
         <div id="infoBody">
             <div id="boardTab">
@@ -131,9 +142,36 @@
                     <button data-mode="snake">🐍 Sinh tồn</button>
                 </div>
                 <div id="boardList"></div>
-                <p class="note">Bảng điểm lưu trên máy này, trong trình duyệt này.</p>
+                <p class="note"></p>
             </div>
             <div id="guide" hidden></div>
+            <div id="facesTab" hidden>
+                <p>Thêm ảnh mặt của bạn hoặc bạn bè, gà và rắn sẽ mang gương mặt đó.</p>
+                <div id="faceList"></div>
+                <label id="facePick" class="pickbtn">＋ Chọn ảnh<input id="faceFile" type="file" accept="image/*"></label>
+                <div id="faceEdit" hidden>
+                    <canvas id="faceCrop" width="256" height="256"></canvas>
+                    <div>
+                        <p>Kéo ảnh để đưa mặt vào giữa vòng tròn.</p>
+                        <label>Phóng to <input id="faceZoom" type="range" min="1" max="5" step="0.05" value="1"></label>
+                        <label>Gắn lên <select id="faceOn"><option value="both">Cả gà và rắn</option><option value="chicken">Chỉ gà</option><option value="snake">Chỉ rắn</option></select></label>
+                        <label class="agree"><input id="faceOk" type="checkbox"> <span>Người trong ảnh đã đồng ý. Tôi đã đọc quy định bên dưới và tự chịu trách nhiệm về ảnh này.</span></label>
+                        <div class="row"><button id="faceSave" class="main" disabled>Thêm vào game</button><button id="faceCancel">Hủy</button></div>
+                    </div>
+                </div>
+                <p id="faceMsg" role="status"></p>
+                <button id="faceClear" hidden>Xóa hết ảnh</button>
+                <h2>Quy định và miễn trừ trách nhiệm</h2>
+                <ul>
+                    <li>Đây là trò chơi cá nhân, phi thương mại, làm ra để bạn bè chơi vui với nhau.</li>
+                    <li>Ảnh chỉ nằm trong trình duyệt của máy này. Game không gửi ảnh đi đâu, tác giả và người chơi khác không nhận được và không xem được.</li>
+                    <li>Chỉ dùng ảnh của chính bạn hoặc của người đã đồng ý. Với người dưới 18 tuổi, phải có thêm sự đồng ý của cha mẹ hoặc người giám hộ.</li>
+                    <li>Không dùng ảnh khỏa thân, bạo lực, thù ghét, và không dùng để bôi nhọ, bắt nạt hay quấy rối bất kỳ ai.</li>
+                    <li>Người thêm ảnh tự chịu trách nhiệm về ảnh, kể cả khi chụp hoặc quay màn hình rồi chia sẻ. Tác giả không kiểm duyệt được và không chịu trách nhiệm về ảnh do người chơi tự thêm.</li>
+                    <li>Nếu người trong ảnh không muốn nữa, hãy xóa ảnh ngay bằng nút Xóa.</li>
+                    <li>Nickname trên bảng xếp hạng do người chơi tự đặt và hiện công khai. Tác giả có thể xóa nickname không phù hợp.</li>
+                </ul>
+            </div>
         </div>
         <button id="infoClose" class="main">Quay lại</button>
     </section>
@@ -144,14 +182,17 @@
     </section>
 
     <script src="lib/three.min.js"></script>
-    <script src="js/util.js?v=4"></script>
-    <script src="js/world.js?v=4"></script>
-    <script src="js/chickens.js?v=4"></script>
-    <script src="js/snake.js?v=4"></script>
-    <script src="js/effects.js?v=4"></script>
-    <script src="js/audio.js?v=4"></script>
-    <script src="js/weapon.js?v=4"></script>
-    <script src="js/board.js?v=4"></script>
-    <script src="js/game.js?v=4"></script>
+    <script src="js/util.js?v=5"></script>
+    <script src="js/world.js?v=5"></script>
+    <script src="js/chickens.js?v=5"></script>
+    <script src="js/snake.js?v=5"></script>
+    <script src="js/effects.js?v=5"></script>
+    <script src="js/audio.js?v=5"></script>
+    <script src="js/weapon.js?v=5"></script>
+    <script src="js/config.js?v=5"></script>
+    <script src="js/faces.js?v=5"></script>
+    <script src="js/board.js?v=5"></script>
+    <script src="js/online.js?v=5"></script>
+    <script src="js/game.js?v=5"></script>
 </body>
 </html>

@@ -68,6 +68,8 @@
       this.heading = Math.atan2(game.player.x - bush.x, game.player.z - bush.z);
       this.segs = Array.from({ length: SEGS }, () => ({ x: bush.x, z: bush.z, y: 0, vy: 0 }));
       this.m.root.visible = false;
+      this.face = game.faces.sprite('snake', 1.25);
+      if (this.face) { this.m.head.visible = false; this.m.root.add(this.face); }
       game.scene.add(this.m.root);
       bush.busy = true; bush.shake = 1;
       this.state = 'rustle';
@@ -143,6 +145,7 @@
         body.setMatrixAt(i, o.matrix);
       });
       body.instanceMatrix.needsUpdate = true;
+      if (this.face) { this.face.position.copy(this.pos); if (this.k < 1) this.face.scale.set(1.25 * this.k, 1.5625 * this.k, 1); }
       mats.forEach((m) => m.emissive.setRGB(0.5, 0.16, 0.06).multiplyScalar(0.1 + dark * 0.14)); // đêm vẫn nhìn ra
     }
 

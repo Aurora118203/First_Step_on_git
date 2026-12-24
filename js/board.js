@@ -1,54 +1,113 @@
-// Bảng điểm (10 lượt cao nhất mỗi chế độ, lưu trong trình duyệt) và trang hướng dẫn.
+// Bảng điểm mỗi chế độ (lưu trong trình duyệt) và trang hướng dẫn.
 (function () {
   'use strict';
-  const CG = window.CG, TOP = 10;
+  const CG = window.CG, TOP = 10, KEEP = 100;
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
   CG.clock = clock;
 
+  const tidy = (name) => name.replace(/[\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+
+  // Từ tục: không cho đặt làm nickname, và che đi nếu có người gửi thẳng lên bảng chung.
+  const BAD = new RegExp('(^|[^\\p{L}])(địt|đjt|đụ|đù|đéo|lồn|loz|cặc|buồi|đĩ|cave|dcm|đcm|dkm|đkm|vcl|vkl|clm|fuck\\p{L}*|bitch\\p{L}*|shit|cunt|dick|porn|nigg\\p{L}+|hitler|nazi)(?=$|[^\\p{L}])', 'iu');
+  CG.badName = (n) => BAD.test(String(n).normalize('NFC'));
+
   CG.createBoard = function (store) {
+    let name = tidy(String(store.get('name', '') || ''));
     const saved = store.get('board', null) || {}, data = {};
-    for (const m of ['time', 'snake']) data[m] = (Array.isArray(saved[m]) ? saved[m] : []).filter((e) => e && Number.isFinite(e.s)).slice(0, TOP);
+    for (const m of ['time', 'snake']) data[m] = (Array.isArray(saved[m]) ? saved[m] : []).filter((e) => e && Number.isFinite(e.s)).slice(0, KEEP);
     // Giữ lại kỷ lục có từ trước khi có bảng điểm.
     const old = store.get('best', 0);
-    if (!data.time.length && old > 0) data.time.push({ n: store.get('name', '') || 'Bạn', s: old });
+    if (!data.time.length && old > 0) data.time.push({ n: name || 'Bạn', s: old });
     const save = () => store.set('board', data);
     return {
+      get name() { return name; },
+      setName(v) {
+        v = tidy(v);
+        if (!v || v === name) return;
+        // Điểm ghi trước khi có nickname là của người chơi này.
+        if (!name) { for (const m in data) data[m].forEach((e) => { if (e.n === 'Bạn') e.n = v; }); save(); }
+        name = v;
+        store.set('name', name);
+      },
       best: (mode) => (data[mode][0] ? data[mode][0].s : 0),
       list: (mode) => data[mode],
+      // Lượt cao nhất mang tên người đang chơi.
+      mine: (mode) => data[mode].find((e) => e.n === (name || 'Bạn')) || null,
       // Trả về hạng (từ 1), hoặc 0 nếu không lọt bảng.
       add(mode, entry) {
         if (entry.s <= 0) return 0;
         const L = data[mode];
         let i = L.findIndex((e) => entry.s > e.s);
         if (i < 0) i = L.length;
-        if (i >= TOP) return 0;
+        if (i >= KEEP) return 0;
         L.splice(i, 0, entry);
-        L.length = Math.min(L.length, TOP);
+        L.length = Math.min(L.length, KEEP);
         save();
         return i + 1;
-      },
-      rename(entry, name) { entry.n = name.trim().slice(0, 14) || 'Bạn'; store.set('name', name.trim().slice(0, 14)); save(); }
+      }
     };
   };
 
-  CG.createInfo = function (game, board, thumb) {
+  const medal = (rank) => ['🥇', '🥈', '🥉'][rank - 1] || rank;
+  // Các dòng cần hiện: top n, và nếu người chơi ở ngoài thì nhường dòng cuối cho họ.
+  function topRows(L, mine, n) {
+    const rows = L.slice(0, n).map((e, i) => ({ e, rank: i + 1 })), at = L.indexOf(mine);
+    if (at >= n) rows.splice(n - 1, 1, { e: mine, rank: at + 1, gap: at > n - 1 });
+    return rows;
+  }
+  // Chọn nguồn: bảng chung nếu tải được, không thì điểm trên máy này.
+  CG.rankSource = function (board, online, mode, last) {
+    const shared = online.status !== 'off' && online.list(mode);
+    const L = shared || board.list(mode);
+    return {
+      L, shared: !!shared,
+      played: !!board.mine(mode),
+      mine: shared ? online.mine(mode) : L.includes(last) ? last : last === null ? null : board.mine(mode),
+      total: shared ? (online.complete(mode) ? L.length + ' người chơi' : '') : L.length + ' lượt chơi',
+      note: shared ? (online.status === 'fail' ? 'Mất kết nối, bảng có thể chưa mới nhất.' : '')
+        : online.status === 'load' ? 'Đang tải bảng xếp hạng chung…'
+          : online.status === 'fail' ? 'Không kết nối được, đang hiện điểm trên máy này.' : ''
+    };
+  };
+  // Bảng xếp hạng thu gọn cạnh menu và bảng kết quả.
+  CG.drawRank = function (panel, src, modeName) {
+    const { L, mine } = src;
+    const box = panel.querySelector('.rankList');
+    panel.querySelector('.rankMode').textContent = modeName;
+    box.textContent = '';
+    if (!L.length) { box.append(el('p', 'empty', 'Chưa có ai. Chơi một ván để giữ hạng 1!')); if (src.note) box.append(el('p', 'where', src.note)); return; }
+    const n = window.innerHeight <= 480 ? 6 : window.innerWidth < 640 ? 5 : 10, list = el('ol');
+    topRows(L, mine, n).forEach(({ e, rank, gap }) => {
+      const r = el('li', (e === mine ? 'mine' : '') + (gap ? ' gap' : ''));
+      r.append(el('span', '', medal(rank)), el('span', 'who', e.n), el('b', '', e.s));
+      list.append(r);
+    });
+    box.append(list);
+    const at = L.indexOf(mine);
+    if (at >= 0) box.append(el('p', 'where', `Bạn đứng hạng ${at + 1}${src.total && ' trên ' + src.total}`));
+    else if (src.shared && src.played) box.append(el('p', 'where', `Bạn đang ngoài top ${L.length}, cần hơn ${L[L.length - 1].s} điểm`));
+    if (src.note) box.append(el('p', 'where', src.note));
+  };
+
+  CG.createInfo = function (game, board, online, thumb) {
     const R = game.rules;
     let mode = 'time', guideReady = false, from = 'menu';
 
     function drawBoard() {
       document.querySelectorAll('#boardTabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
-      const box = $('boardList'), L = board.list(mode);
+      const box = $('boardList'), src = CG.rankSource(board, online, mode, game.lastEntry || undefined), { L, mine } = src;
       box.textContent = '';
+      document.querySelector('#boardTab .note').textContent = src.note || (src.shared ? 'Bảng chung của mọi người chơi, mỗi người tính lượt cao nhất.' : 'Bảng điểm lưu trên máy này, trong trình duyệt này.');
       if (!L.length) { box.append(el('p', 'empty', 'Chưa có điểm nào. Chơi một ván để ghi tên đầu tiên!')); return; }
       const t = el('table'), head = el('tr');
       ['Hạng', 'Tên', 'Điểm', mode === 'snake' ? 'Sống sót' : 'Gà hạ', 'Ngày'].forEach((h) => head.append(el('th', '', h)));
       t.append(head);
-      L.forEach((e, i) => {
-        const r = el('tr', e === game.lastEntry ? 'mine' : '');
+      topRows(L, mine, TOP).forEach(({ e, rank, gap }) => {
+        const r = el('tr', (e === mine ? 'mine' : '') + (gap ? ' gap' : ''));
         const d = e.d ? new Date(e.d) : null;
-        [['🥇', '🥈', '🥉'][i] || i + 1, e.n, e.s, mode === 'snake' ? (e.t === undefined ? '–' : clock(e.t)) : (e.k === undefined ? '–' : e.k), d ? d.getDate() + '/' + (d.getMonth() + 1) : '–'].forEach((v) => r.append(el('td', '', v)));
+        [medal(rank), e.n, e.s, mode === 'snake' ? (e.t === undefined ? '–' : clock(e.t)) : (e.k === undefined ? '–' : e.k), d ? d.getDate() + '/' + (d.getMonth() + 1) : '–'].forEach((v) => r.append(el('td', '', v)));
         t.append(r);
       });
       box.append(t);
@@ -106,10 +165,12 @@
       document.querySelectorAll('#infoTabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === name));
       $('boardTab').hidden = name !== 'board';
       $('guide').hidden = name !== 'guide';
-      if (name === 'board') drawBoard(); else drawGuide();
+      $('facesTab').hidden = name !== 'faces';
+      if (name === 'board') drawBoard(); else if (name === 'guide') drawGuide();
       $('infoBody').scrollTop = 0;
     }
     const info = {
+      refresh() { if (info.open && !$('boardTab').hidden) drawBoard(); },
       get open() { return !$('info').hidden; },
       show(name, back) { from = back; mode = game.mode; game.show('info'); tab(name); },
       close() { game.show(from); }

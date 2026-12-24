@@ -106,6 +106,13 @@
       this.shootable = false;
       this.root.visible = false;
       game.scene.add(this.root);
+      const boss = type === 'boss', face = game.faces.sprite(boss ? 'boss' : 'chicken', boss ? 0.62 : 0.88);
+      if (face) { // mặt bạn bè thay cho đầu gà, bắn trúng mặt cũng tính
+        this.face = face;
+        this.m.head.visible = false;
+        this.m.tilt.add(face);
+        this.facePos = new THREE.Vector3();
+      }
 
       if (type === 'swimmer') this.startSwim();
       else {
@@ -118,6 +125,7 @@
     }
 
     get center() { return this._c = (this._c || new THREE.Vector3()).set(this.pos.x, this.pos.y + 0.66 * this.T.scale, this.pos.z); }
+    get spots() { return this.face ? [this.center, this.facePos.set(this.pos.x, this.pos.y + 1.12 * this.T.scale, this.pos.z)] : [this.center]; }
     get radius() { return 0.5 * this.T.scale; }
 
     startSwim() {
@@ -309,6 +317,7 @@
       m.wingL.rotation.z = f; m.wingR.rotation.z = -f;
       m.head.rotation.x = headDip;
       m.head.position.set(0, 0.98 - headDip * 0.36, 0.3 + headDip * 0.2 + (gait ? Math.sin(this.t * gait * 5.2) * 0.04 : 0));
+      if (this.face) this.face.position.set(0, m.head.position.y + 0.14, m.head.position.z);
       if (this.state !== 'dead') m.tilt.rotation.x = headDip * 0.3 + (gait > 5 ? 0.14 : 0);
       this.root.rotation.y = this.heading;
     }
