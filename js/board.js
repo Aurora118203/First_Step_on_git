@@ -50,6 +50,7 @@
     };
   };
 
+  const DEVICE = { m: ['📱', 'Điện thoại'], w: ['💻', 'Máy tính'] };
   const medal = (rank) => ['🥇', '🥈', '🥉'][rank - 1] || rank;
   // Các dòng cần hiện: top n, và nếu người chơi ở ngoài thì nhường dòng cuối cho họ.
   function topRows(L, mine, n) {
@@ -57,15 +58,17 @@
     if (at >= n) rows.splice(n - 1, 1, { e: mine, rank: at + 1, gap: at > n - 1 });
     return rows;
   }
+  function device(e) { const s = el('span', 'dev', e.v ? DEVICE[e.v][0] : ''); if (e.v) s.title = 'Chơi trên ' + DEVICE[e.v][1].toLowerCase(); return s; }
   // Chọn nguồn: bảng chung nếu tải được, không thì điểm trên máy này.
-  CG.rankSource = function (board, online, mode, last) {
-    const shared = online.status !== 'off' && online.list(mode);
+  CG.rankSource = function (board, online, mode, last, dev) {
+    if (dev === undefined) dev = online.device; // mặc định chỉ xếp với người cùng loại máy
+    const shared = online.status !== 'off' && online.list(mode, dev), mine = shared && online.mine(mode);
     const L = shared || board.list(mode);
     return {
-      L, shared: !!shared,
-      played: !!board.mine(mode),
-      mine: shared ? online.mine(mode) : L.includes(last) ? last : last === null ? null : board.mine(mode),
-      total: shared ? (online.complete(mode) ? L.length + ' người chơi' : '') : L.length + ' lượt chơi',
+      L, shared: !!shared, group: shared && dev ? DEVICE[dev].join(' ') : '',
+      played: !!board.mine(mode) && (!dev || dev === online.device),
+      mine: shared ? (L.includes(mine) ? mine : null) : L.includes(last) ? last : last === null ? null : board.mine(mode),
+      total: shared ? (online.complete(mode, dev) ? L.length + ' người chơi' : '') : L.length + ' lượt chơi',
       note: shared ? (online.status === 'fail' ? 'Mất kết nối, bảng có thể chưa mới nhất.' : '')
         : online.status === 'load' ? 'Đang tải bảng xếp hạng chung…'
           : online.status === 'fail' ? 'Không kết nối được, đang hiện điểm trên máy này.' : ''
@@ -75,13 +78,13 @@
   CG.drawRank = function (panel, src, modeName) {
     const { L, mine } = src;
     const box = panel.querySelector('.rankList');
-    panel.querySelector('.rankMode').textContent = modeName;
+    panel.querySelector('.rankMode').textContent = modeName + (src.group && ' · ' + src.group);
     box.textContent = '';
     if (!L.length) { box.append(el('p', 'empty', 'Chưa có ai. Chơi một ván để giữ hạng 1!')); if (src.note) box.append(el('p', 'where', src.note)); return; }
     const n = window.innerHeight <= 480 ? 6 : window.innerWidth < 640 ? 5 : 10, list = el('ol');
     topRows(L, mine, n).forEach(({ e, rank, gap }) => {
       const r = el('li', (e === mine ? 'mine' : '') + (gap ? ' gap' : ''));
-      r.append(el('span', '', medal(rank)), el('span', 'who', e.n), el('b', '', e.s));
+      r.append(el('span', '', medal(rank)), el('span', 'who', e.n), device(e), el('b', '', e.s));
       list.append(r);
     });
     box.append(list);
@@ -93,21 +96,23 @@
 
   CG.createInfo = function (game, board, online, thumb) {
     const R = game.rules;
-    let mode = 'time', guideReady = false, from = 'menu';
+    let mode = 'time', dev, guideReady = false, from = 'menu';
 
     function drawBoard() {
       document.querySelectorAll('#boardTabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
-      const box = $('boardList'), src = CG.rankSource(board, online, mode, game.lastEntry || undefined), { L, mine } = src;
+      const box = $('boardList'), src = CG.rankSource(board, online, mode, game.lastEntry || undefined, dev), { L, mine } = src;
+      $('deviceTabs').hidden = !src.shared;
+      document.querySelectorAll('#deviceTabs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.dev === dev));
       box.textContent = '';
       document.querySelector('#boardTab .note').textContent = src.note || (src.shared ? 'Bảng chung của mọi người chơi, mỗi người tính lượt cao nhất.' : 'Bảng điểm lưu trên máy này, trong trình duyệt này.');
       if (!L.length) { box.append(el('p', 'empty', 'Chưa có điểm nào. Chơi một ván để ghi tên đầu tiên!')); return; }
       const t = el('table'), head = el('tr');
-      ['Hạng', 'Tên', 'Điểm', mode === 'snake' ? 'Sống sót' : 'Gà hạ', 'Ngày'].forEach((h) => head.append(el('th', '', h)));
+      ['Hạng', 'Tên', 'Máy', 'Điểm', mode === 'snake' ? 'Sống sót' : 'Gà hạ', 'Ngày'].forEach((h) => head.append(el('th', '', h)));
       t.append(head);
       topRows(L, mine, TOP).forEach(({ e, rank, gap }) => {
         const r = el('tr', (e === mine ? 'mine' : '') + (gap ? ' gap' : ''));
         const d = e.d ? new Date(e.d) : null;
-        [medal(rank), e.n, e.s, mode === 'snake' ? (e.t === undefined ? '–' : clock(e.t)) : (e.k === undefined ? '–' : e.k), d ? d.getDate() + '/' + (d.getMonth() + 1) : '–'].forEach((v) => r.append(el('td', '', v)));
+        [medal(rank), e.n, device(e), e.s, mode === 'snake' ? (e.t === undefined ? '–' : clock(e.t)) : (e.k === undefined ? '–' : e.k), d ? d.getDate() + '/' + (d.getMonth() + 1) : '–'].forEach((v) => { const c = el('td'); c.append(v); r.append(c); });
         t.append(r);
       });
       box.append(t);
@@ -159,6 +164,21 @@
           `Gà trùm cũng có mặt: để nó tới gần mất ${R.bossDmg} máu, hạ được thì hồi ${R.bossHeal} máu. Ở chế độ Tính giờ thì là mất ${R.bossSteal} giây và được ${R.bossTime} giây.`
         ])])
       );
+      const fps = section('Tăng FPS cho mượt hơn', online.device === 'm' ? [lines([
+        'Bỏ chọn "Đồ họa cao" ở màn hình chính.',
+        'Tắt chế độ tiết kiệm pin và đóng bớt ứng dụng đang chạy.'
+      ])] : [el('p', '', 'FPS phụ thuộc vào card đồ họa. Laptop có hai card thường chạy trình duyệt bằng card yếu, và trang web không tự đổi được. Trên Windows bạn đổi như sau:'), lines([
+        'Mở Cài đặt (Settings) → Hệ thống (System) → Màn hình (Display) → Đồ họa (Graphics).',
+        'Chọn Google Chrome hoặc Microsoft Edge. Nếu chưa có trong danh sách, bấm thêm ứng dụng và tìm tới chrome.exe hoặc msedge.exe.',
+        'Chọn Hiệu suất cao (High performance), rồi bấm Lưu nếu có.',
+        'Đóng hết cửa sổ trình duyệt và mở lại. Tên card ở màn hình chính phải đổi sang card rời, ví dụ GeForce hoặc Radeon RX.'
+      ]), el('p', '', 'Vẫn chậm thì thử:'), lines([
+        'Cắm sạc, vì nhiều laptop giảm sức mạnh khi chạy pin.',
+        'Trong cài đặt trình duyệt, mục Hệ thống, bật tăng tốc phần cứng (hardware acceleration).',
+        'Bỏ chọn "Đồ họa cao" ở màn hình chính.'
+      ])]);
+      fps.id = 'fpsGuide';
+      $('guide').append(fps);
     }
 
     function tab(name) {
@@ -172,11 +192,14 @@
     const info = {
       refresh() { if (info.open && !$('boardTab').hidden) drawBoard(); },
       get open() { return !$('info').hidden; },
-      show(name, back) { from = back; mode = game.mode; game.show('info'); tab(name); },
+      show(name, back) { from = back; mode = game.mode; dev = online.device; game.show('info'); tab(name); },
+      showFps() { info.show('guide', 'menu'); $('fpsGuide').scrollIntoView(); },
       close() { game.show(from); }
     };
     document.querySelectorAll('#infoTabs button').forEach((b) => b.addEventListener('click', () => tab(b.dataset.tab)));
     document.querySelectorAll('#boardTabs button').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; drawBoard(); }));
+    document.querySelectorAll('#deviceTabs button').forEach((b) => b.addEventListener('click', () => { dev = b.dataset.dev; drawBoard(); }));
+    $('gpuHelp').addEventListener('click', info.showFps);
     document.querySelectorAll('[data-info]').forEach((b) => b.addEventListener('click', () => info.show(b.dataset.info, b.closest('.panel').id)));
     $('infoClose').addEventListener('click', info.close);
     return info;

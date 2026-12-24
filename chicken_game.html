@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="Săn Gà">
     <meta name="theme-color" content="#3f7d2c">
     <!-- Tăng số v mỗi lần cập nhật để trình duyệt không dùng lại bản cũ -->
-    <link rel="stylesheet" href="css/style.css?v=5">
+    <link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
@@ -58,6 +58,7 @@
         <aside class="rank" aria-label="Bảng xếp hạng"><h2>🏆 Bảng xếp hạng <small class="rankMode"></small></h2><div class="rankList"></div></aside>
         <div class="rest">
         <div class="links"><button data-info="board">🏆 Bảng điểm</button><button data-info="guide">📖 Hướng dẫn</button><button data-info="faces">😀 Gắn mặt bạn bè</button></div>
+        <p id="gpuTip" class="desk"><span></span> <button id="gpuHelp">Cách tăng FPS</button></p>
         <ul class="keys desk">
             <li><kbd>Chuột</kbd> nhìn và bắn</li>
             <li><kbd>Chuột phải</kbd> ngắm xa</li>
@@ -141,6 +142,11 @@
                     <button data-mode="time">⏱️ Tính giờ</button>
                     <button data-mode="snake">🐍 Sinh tồn</button>
                 </div>
+                <div class="seg small" id="deviceTabs" role="group" aria-label="Loại máy">
+                    <button data-dev="m">📱 Điện thoại</button>
+                    <button data-dev="w">💻 Máy tính</button>
+                    <button data-dev="">Tất cả</button>
+                </div>
                 <div id="boardList"></div>
                 <p class="note"></p>
             </div>
@@ -182,17 +188,18 @@
     </section>
 
     <script src="lib/three.min.js"></script>
-    <script src="js/util.js?v=5"></script>
-    <script src="js/world.js?v=5"></script>
-    <script src="js/chickens.js?v=5"></script>
-    <script src="js/snake.js?v=5"></script>
-    <script src="js/effects.js?v=5"></script>
-    <script src="js/audio.js?v=5"></script>
-    <script src="js/weapon.js?v=5"></script>
-    <script src="js/config.js?v=5"></script>
-    <script src="js/faces.js?v=5"></script>
-    <script src="js/board.js?v=5"></script>
-    <script src="js/online.js?v=5"></script>
-    <script src="js/game.js?v=5"></script>
+    <script src="js/util.js?v=6"></script>
+    <script src="js/world.js?v=6"></script>
+    <script src="js/chickens.js?v=6"></script>
+    <script src="js/snake.js?v=6"></script>
+    <script src="js/effects.js?v=6"></script>
+    <script src="js/audio.js?v=6"></script>
+    <script src="js/weapon.js?v=6"></script>
+    <script src="js/config.js?v=6"></script>
+    <script src="js/faces.js?v=6"></script>
+    <script src="js/gpu.js?v=6"></script>
+    <script src="js/board.js?v=6"></script>
+    <script src="js/online.js?v=6"></script>
+    <script src="js/game.js?v=6"></script>
 </body>
 </html>

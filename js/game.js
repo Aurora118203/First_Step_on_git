@@ -4,7 +4,7 @@
   const CG = window.CG, { clamp, lerp, rand, pick } = CG;
   const $ = (id) => document.getElementById(id);
 
-  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, ROAM = 20, EYE = 1.75;
+  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, EYE = 1.75;
   const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45, SNAKE_FIRST = 5;
   // Số liệu luật chơi, trang hướng dẫn đọc thẳng từ đây.
   const RULES = {
@@ -45,7 +45,7 @@
   const isTouch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   const settings = Object.assign({ sens: 1, high: !isTouch, muted: false, sky: 'auto', leftFire: 'always', mode: 'time' }, store.get('settings', {}));
   const board = CG.createBoard(store);
-  const online = CG.createOnline(store, board, () => { drawRanks(); info.refresh(); });
+  const online = CG.createOnline(store, board, isTouch ? 'm' : 'w', () => { drawRanks(); info.refresh(); });
   const game = (CG.game = {
     rules: RULES, mode: settings.mode === 'snake' ? 'snake' : 'time', hp: RULES.hp, shield: 0, immune: 0, lastEntry: null,
     scene, camera, world, player, audio, fx, weapon, settings,
@@ -56,7 +56,7 @@
   const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
   let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0;
   const fire = { mouse: false, left: false, right: false }; // các nguồn đang giữ cò
-  let spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
+  let atEdge = false, spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
   document.body.classList.toggle('touch', isTouch);
 
   // ---------- Kích thước và chất lượng ----------
@@ -374,7 +374,12 @@
   function show(id) { ['menu', 'pause', 'gameOver', 'info'].forEach((k) => { $(k).hidden = k !== id; }); document.body.classList.toggle('playing', !id); }
   function lock() {
     if (isTouch || !canvas.requestPointerLock) return;
-    try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { /* vẫn chơi được bằng chuột thường */ }); } catch (e) { /* như trên */ }
+    // Xin chuyển động chuột gốc để tránh góc nhìn bị giật; máy không hỗ trợ thì khóa chuột kiểu thường.
+    const plain = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { /* vẫn chơi được bằng chuột thường */ }); } catch (e) { /* như trên */ } };
+    try {
+      const p = canvas.requestPointerLock({ unadjustedMovement: true });
+      if (p && p.catch) p.catch((e) => { if (e.name === 'NotSupportedError' && game.state === 'playing') plain(); });
+    } catch (e) { plain(); }
   }
   // Điện thoại: vào trận là toàn màn hình, thoát ra (nút, phím Back, vuốt) thì tạm dừng.
   const root = document.documentElement;
@@ -484,7 +489,21 @@
     player.pitch = clamp(player.pitch - dy * s, -1.3, 1.3);
     lookX += dx * s; lookY += dy * s;
   }
-  document.addEventListener('mousemove', (e) => { if (game.state === 'playing' && !isTouch) look(clamp(e.movementX, -400, 400), clamp(e.movementY, -400, 400)); });
+  // Trình duyệt trên Windows đôi khi báo một cú di chuột rất lớn dù tay chỉ nhích nhẹ, làm góc nhìn cắm xuống chân.
+  // Bỏ cú nhảy đơn lẻ đó (và cú bật ngược lại ngay sau); vẩy chuột nhanh thật thì các cú sau vẫn được nhận.
+  const mouse = { avg: 0, first: false, dx: 0, dy: 0 };
+  function realMove(dx, dy) {
+    const m = Math.hypot(dx, dy), first = mouse.first, back = dx * mouse.dx + dy * mouse.dy < 0;
+    mouse.first = false;
+    const jump = m > 150 && (m > 8 * mouse.avg || back);
+    mouse.dx = jump ? dx : 0; mouse.dy = jump ? dy : 0;
+    mouse.avg = lerp(mouse.avg, m, 0.3);
+    return !jump && !(first && m > 40);
+  }
+  document.addEventListener('mousemove', (e) => {
+    if (game.state !== 'playing' || isTouch || !realMove(e.movementX, e.movementY)) return;
+    look(clamp(e.movementX, -400, 400), clamp(e.movementY, -400, 400));
+  });
   canvas.addEventListener('mousedown', (e) => {
     if (game.state !== 'playing' || isTouch) return;
     if (document.pointerLockElement !== canvas) lock();
@@ -496,6 +515,7 @@
   document.addEventListener('pointerlockchange', () => {
     const on = document.pointerLockElement === canvas;
     if (on && game.state !== 'playing') { document.exitPointerLock(); return; } // ván đã xong trước khi khóa được chuột
+    if (on) { mouse.first = true; mouse.avg = 0; }
     if (!on && wasLocked) pause();
     wasLocked = on;
   });
@@ -597,12 +617,12 @@
     vz = lerp(vz, (-cy * f - sy * s) * sp, k);
     let x = player.x + vx * dt, z = player.z + vz * dt;
     const d = Math.hypot(x, z);
-    if (d > ROAM) { x *= ROAM / d; z *= ROAM / d; }
-    for (const b of world.bushes) { // không đi xuyên bụi
-      const bx = x - b.x, bz = z - b.z, bd = Math.hypot(bx, bz), r = b.s * 1.3 + 0.35;
-      if (bd < r && bd > 0) { x = b.x + bx / bd * r; z = b.z + bz / bd * r; }
-    }
-    player.x = x; player.z = z;
+    if (d > world.ROAM && vx * x + vz * z > 0.5) { if (!atEdge && toastT <= 0) toast('Hết khu vực săn'); atEdge = true; } else if (d < world.ROAM - 2) atEdge = false;
+    // Trượt dọc theo bụi, đá, hàng rào; hai lượt để xử lý chỗ các vật sát nhau.
+    const pos = { x, z };
+    for (let i = 0; i < 2; i++) { world.pushOut(pos); const e = Math.hypot(pos.x, pos.z); if (e > world.ROAM) { pos.x *= world.ROAM / e; pos.z *= world.ROAM / e; } }
+    if (world.pushOut({ x: pos.x, z: pos.z })) { vx = vz = 0; } // góc hẹp: đứng yên thay vì rung
+    else { player.x = pos.x; player.z = pos.z; }
     return Math.hypot(vx, vz) > 0.6;
   }
 
@@ -760,6 +780,21 @@
     };
   }
 
+  // Dòng ở màn hình chờ: card đang dùng, FPS và cách tăng FPS.
+  const gpu = CG.readGpu(renderer.getContext()), windows = /Win/.test(navigator.platform || navigator.userAgent);
+  let fpsT = 0, fpsN = 0;
+  function gpuTip(fps, g, win) {
+    const slow = { software: 'Trình duyệt đang tắt tăng tốc phần cứng nên game sẽ rất chậm.', integrated: win ? 'Máy có card rời?' : '' }[g.kind] || '';
+    $('gpuTip').firstElementChild.textContent = (g.name ? `Đang chạy bằng ${g.name} · ${fps} FPS.` : `${fps} FPS.`) + (slow && ' ' + slow);
+    $('gpuHelp').hidden = g.kind === 'discrete' && fps >= 50;
+  }
+  game.gpuTip = gpuTip;
+  function countFps(raw) {
+    if (isTouch || game.state !== 'menu' || raw > 0.5) { fpsT = fpsN = 0; return; }
+    fpsT += raw; fpsN++;
+    if (fpsT >= 1) { gpuTip(Math.round(fpsN / fpsT), gpu, windows); fpsT = fpsN = 0; }
+  }
+
   let last = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
@@ -767,6 +802,7 @@
     last = now;
     if (game.manual) return; // dùng khi kiểm thử
     adapt(raw);
+    countFps(raw);
     tick(clamp(raw, 0, 0.05));
     render();
   }

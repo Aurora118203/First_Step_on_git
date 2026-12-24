@@ -5,7 +5,7 @@
   const { part, merge, noise, smooth, lerp } = CG;
 
   const LAKE = { x: 15, z: -50, r: 22 };
-  const WATER_Y = -0.55;
+  const WATER_Y = -0.55, ROAM = 20; // ROAM: bán kính vùng người chơi đi được
   const SUN = new THREE.Vector3(-0.72, 0.5, -0.32).normalize(); // hướng mặt trời hoặc mặt trăng, đổi theo giờ
 
   // Bảng màu ba thời điểm: 0 = ngày, 1 = hoàng hôn, 2 = đêm. Giá trị ở giữa được pha dần.
@@ -377,7 +377,7 @@
     return { rotor, winMat };
   }
 
-  function buildProps(scene, rng) {
+  function buildProps(scene, rng, solids) {
     const box = new THREE.BoxGeometry(1, 1, 1), parts = [];
     // Hàng rào gỗ chạy bên trái.
     let prev = null;
@@ -385,6 +385,7 @@
       const x = -13 - i * 1.9, z = -9 - i * 2.2 - Math.sin(i * 0.5) * 2, y = heightAt(x, z);
       parts.push(part(box, 0x8a6a47, [x, y + 0.6, z], [0, rng(), 0.05 - rng() * 0.1], [0.17, 1.5, 0.17]));
       if (prev) {
+        solids.push({ ax: prev.x, az: prev.z, x, z, r: 0.45 });
         const dx = x - prev.x, dz = z - prev.z, dy = y - prev.y, L = Math.hypot(dx, dz);
         for (const h of [0.55, 1.05]) {
           parts.push(part(box, 0x9b7a54, [(x + prev.x) / 2, (y + prev.y) / 2 + h, (z + prev.z) / 2],
@@ -396,10 +397,27 @@
     const rock = new THREE.IcosahedronGeometry(1, 0);
     for (let i = 0; i < 46; i++) {
       const a = rng() * 6.28, d = 8 + rng() * 70, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 0.2 + rng() * rng() * 1.1;
+      if (s > 0.35) solids.push({ ax: x, az: z, x, z, r: s * 0.95 + 0.3 });
       parts.push(part(rock, rng() < 0.5 ? 0x8f8d84 : 0xa39f92, [x, heightAt(x, z) + s * 0.15, z], [rng() * 3, rng() * 3, 0], [s, s * 0.7, s * 0.9]));
     }
     const m = new THREE.Mesh(merge(parts, true), lambert());
     m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
+
+  // Cọc gỗ thấp căng dây quanh vùng đi được, để thấy rõ đâu là giới hạn.
+  function buildRing(scene) {
+    const box = new THREE.BoxGeometry(1, 1, 1), tri = new THREE.ConeGeometry(1, 1, 3), parts = [], N = 44, R = ROAM + 0.9;
+    const at = (i) => { const a = i / N * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R; return { a, x, z, y: heightAt(x, z) }; };
+    for (let i = 0; i < N; i++) {
+      const p = at(i), q = at(i + 1), dx = q.x - p.x, dz = q.z - p.z, L = Math.hypot(dx, dz);
+      parts.push(part(box, 0x8a6a47, [p.x, p.y + 0.4, p.z], [0, -p.a, 0], [0.11, 1.0, 0.11]));
+      const rope = [0, Math.atan2(-dz, dx), Math.atan2(q.y - p.y, L)];
+      parts.push(part(box, 0xe9dcb0, [(p.x + q.x) / 2, (p.y + q.y) / 2 + 0.78, (p.z + q.z) / 2], rope, [L, 0.035, 0.035]));
+      for (const t of [0.25, 0.5, 0.75]) parts.push(part(tri, t === 0.5 ? 0xf6f1e0 : 0xe2412f, [p.x + dx * t, p.y + (q.y - p.y) * t + 0.67, p.z + dz * t], [Math.PI, rope[1], 0], [0.09, 0.2, 0.02]));
+    }
+    const m = new THREE.Mesh(merge(parts, true), lambert());
+    m.castShadow = true;
     scene.add(m);
   }
 
@@ -473,7 +491,10 @@
     const trees = buildTrees(scene, rng);
     const bushes = buildBushes(scene, trees, rng);
     const { rotor, winMat } = buildFarm(scene);
-    buildProps(scene, rng);
+    const solids = bushes.map((b) => ({ ax: b.x, az: b.z, x: b.x, z: b.z, r: b.s * 1.3 + 0.35 }));
+    buildProps(scene, rng, solids);
+    buildRing(scene);
+    const near = solids.filter((o) => CG.segDist(o.ax, o.az, o.x, o.z, 0, 0) < ROAM + o.r);
     const birds = buildBirds(scene);
 
     const starPts = [], flyPts = [], A0 = new THREE.Vector3(), moonDir = new THREE.Vector3(...DIRS.moon).normalize();
@@ -524,7 +545,19 @@
     setTime(0);
 
     return {
-      LAKE, WATER_Y, SUN, heightAt, bushes, trees, sun, hemi, setTime,
+      // Đẩy một điểm ra khỏi bụi, đá, hàng rào. Trả về true nếu điểm đó đang nằm trong vật.
+      pushOut(p) {
+        let hit = false;
+        for (const o of near) {
+          const dx = o.x - o.ax, dz = o.z - o.az, t = CG.clamp(((p.x - o.ax) * dx + (p.z - o.az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+          const cx = o.ax + dx * t, cz = o.az + dz * t, ex = p.x - cx, ez = p.z - cz, d = Math.hypot(ex, ez);
+          if (d >= o.r - 1e-6 || d === 0) continue;
+          hit = hit || o.r - d > 0.01;
+          p.x = cx + ex / d * o.r; p.z = cz + ez / d * o.r;
+        }
+        return hit;
+      },
+      ROAM, LAKE, WATER_Y, SUN, heightAt, bushes, trees, sun, hemi, setTime,
       get hour() { return hour; },
       get dark() { return smooth(1.15, 1.9, hour); },
       isWater: (x, z) => Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 9 && heightAt(x, z) < WATER_Y,

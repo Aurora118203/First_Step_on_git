@@ -110,6 +110,11 @@ kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #
 .opts input { accent-color: var(--green); }
 .opts select { font: inherit; padding: 5px 8px; border: 1px solid #c9bd93; border-radius: 8px; background: #fffdf5; color: var(--ink); }
 .opts select:focus-visible { outline: 3px solid #1d6fd1; outline-offset: 2px; }
+#gpuTip { margin-top: 10px; font-size: 14px; }
+#gpuTip button { padding: 4px 6px; font-weight: 700; background: transparent; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.rank .dev { flex: none; font-size: 15px; }
+#fpsGuide p { margin: 6px 0; font-size: 16px; line-height: 1.5; }
+
 /* Gắn mặt bạn bè */
 #facesTab { text-align: left; font-size: 16px; line-height: 1.5; }
 #facesTab h2 { margin: 22px 0 8px; font-size: 20px; color: var(--green); }
@@ -155,7 +160,7 @@ kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #
 .seg { display: inline-flex; gap: 4px; margin-top: 16px; padding: 4px; border-radius: 14px; background: #e8dfc2; }
 .seg button { padding: 10px 18px; font-size: 17px; font-weight: 700; background: transparent; color: var(--ink); border-radius: 10px; }
 .seg button[aria-pressed="true"] { background: var(--green); color: #fff; }
-.seg.small { margin: 0 0 12px; }
+.seg.small { margin: 0 4px 10px; }
 .seg.small button { padding: 7px 14px; font-size: 15px; }
 #nameRow { display: block; font-weight: 600; }
 #nameHint { min-height: 20px; margin: 4px 0 6px; font-size: 14px; font-weight: 600; color: #b3281a; }
@@ -169,7 +174,7 @@ kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #
 #boardList table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #boardList th { padding: 6px 8px; font-size: 14px; text-align: left; }
 #boardList td { padding: 9px 8px; border-top: 1px solid #e3d9b8; font-size: 17px; text-align: left; }
-#boardList td:nth-child(3) { font-weight: 800; }
+#boardList td:nth-child(4) { font-weight: 800; }
 #boardList .mine td { background: #ffe9a3; }
 .empty { padding: 48px 16px; font-size: 17px; }
 .note { margin-top: 14px; font-size: 14px; }
@@ -191,7 +196,7 @@ kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #
 #stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; margin-bottom: 24px; }
 #stats div { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #e3d9b8; font-size: 17px; }
 @media (max-width: 639px) { .duo:not([hidden]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "head" "rank" "rest"; } .rank { margin-top: 16px; padding: 12px; } .rank li { padding: 5px 8px; } .rank .empty { padding: 8px; } #stats { gap: 0 16px; } #stats div { font-size: 14px; } }
-@media (max-width: 480px) { #infoTabs button { padding: 9px 6px; font-size: 13px; white-space: nowrap; } #hearts { font-size: 17px; gap: 2px; } #hp { left: calc(84px + var(--sl)); right: auto; padding-left: 12px; padding-right: 12px; } #info:not([hidden]) { padding: 16px; } .seg button { padding: 9px 12px; font-size: 15px; } #boardList td { font-size: 15px; padding: 8px 5px; } #boardList th { padding: 6px 5px; } ul.keys { grid-template-columns: 1fr; } .panel { padding: 24px 20px; } .chip { font-size: 26px; } }
+@media (max-width: 480px) { #infoTabs button, #deviceTabs button { padding: 9px 6px; font-size: 13px; white-space: nowrap; } #hearts { font-size: 17px; gap: 2px; } #hp { left: calc(84px + var(--sl)); right: auto; padding-left: 12px; padding-right: 12px; } #info:not([hidden]) { padding: 16px; } .seg button { padding: 9px 12px; font-size: 15px; } #boardList td { font-size: 15px; padding: 8px 5px; } #boardList th { padding: 6px 5px; } ul.keys { grid-template-columns: 1fr; } .panel { padding: 24px 20px; } .chip { font-size: 26px; } }
 @media (max-height: 480px) {
     .chip { top: 12px; padding: 5px 14px 6px; font-size: 26px; }
     .chip small { font-size: 12px; }
