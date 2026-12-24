@@ -1,17 +1,23 @@
 {
   "rules": {
+    "plays": {
+      "$ticket": {
+        ".write": "$ticket.length === 24 && ((!data.exists() && newData.val() === now) || (data.isNumber() && newData.val() === false))"
+      }
+    },
     "scores": {
       "$mode": {
         ".read": "$mode === 'time' || $mode === 'snake'",
         ".indexOn": "s",
         "$id": {
-          ".write": "($mode === 'time' || $mode === 'snake') && !data.exists() && newData.exists()",
-          ".validate": "newData.hasChildren(['n', 's', 'p', 'd'])",
+          ".write": "($mode === 'time' || $mode === 'snake') && !data.exists() && newData.exists() && root.child('plays').child(newData.child('g').val()).isNumber() && newData.parent().parent().parent().child('plays').child(newData.child('g').val()).val() === false",
+          ".validate": "newData.hasChildren(['n', 's', 'k', 't', 'p', 'd', 'g']) && root.child('plays').child(newData.child('g').val()).val() + newData.child('t').val() * 1000 <= now + 10000 && newData.child('s').val() <= 3000 + newData.child('t').val() * 300 && newData.child('s').val() <= 2000 + newData.child('k').val() * 600 && newData.child('k').val() <= 10 + newData.child('t').val() * 3",
           "n": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 14" },
           "s": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 1000000" },
           "p": { ".validate": "newData.isString() && newData.val().length === 16" },
           "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000" },
           "t": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 100000" },
+          "g": { ".validate": "newData.isString() && newData.val().length === 24" },
           "d": { ".validate": "newData.val() === now" },
           "$other": { ".validate": false }
         }

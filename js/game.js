@@ -455,6 +455,7 @@
     weapon.reset(); clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
     toast('Để ý bụi cây rung!');
+    online.begin();
   }
   function pause() {
     if (game.state !== 'playing') return;
@@ -470,7 +471,8 @@
     game.state = 'over'; game.time = 0;
     clearInput();
     const S = game.stats, record = game.score > board.best(game.mode);
-    const entry = { n: board.name || 'Bạn', s: game.score, k: S.kills, t: Math.round(game.elapsed), d: Date.now() };
+    const entry = { n: board.name || 'Bạn', s: game.score, k: S.kills + S.snakes, t: Math.round(game.elapsed), d: Date.now() };
+    online.stamp(entry);
     const rank = board.add(game.mode, entry);
     game.lastEntry = rank ? entry : null;
     $('overTitle').textContent = survival() ? 'Hết máu!' : 'Hết giờ!';
@@ -848,4 +850,5 @@
   $('startBtn').addEventListener('click', endPrime);
   setTimeout(endPrime, 1500);
   requestAnimationFrame(frame);
+  if (location.protocol === 'https:') delete window.CG; // trên trang công khai thì không để lộ game ra bảng F12
 })();

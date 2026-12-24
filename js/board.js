@@ -31,6 +31,7 @@
         name = v;
         store.set('name', name);
       },
+      save,
       best: (mode) => (data[mode][0] ? data[mode][0].s : 0),
       list: (mode) => data[mode],
       // Lượt cao nhất mang tên người đang chơi.
@@ -66,10 +67,10 @@
     const L = shared || board.list(mode);
     return {
       L, shared: !!shared, group: shared && dev ? DEVICE[dev].join(' ') : '',
-      played: !!board.mine(mode) && (!dev || dev === online.device),
+      played: !!board.mine(mode) && !online.waiting[mode] && (!dev || dev === online.device),
       mine: shared ? (L.includes(mine) ? mine : null) : L.includes(last) ? last : last === null ? null : board.mine(mode),
       total: shared ? (online.complete(mode, dev) ? L.length + ' người chơi' : '') : L.length + ' lượt chơi',
-      note: shared ? (online.status === 'fail' ? 'Mất kết nối, bảng có thể chưa mới nhất.' : '')
+      note: shared ? (online.status === 'fail' ? 'Mất kết nối, bảng có thể chưa mới nhất.' : online.waiting[mode] ? 'Điểm mới của bạn sẽ lên bảng chung sau ít phút.' : '')
         : online.status === 'load' ? 'Đang tải bảng xếp hạng chung…'
           : online.status === 'fail' ? 'Không kết nối được, đang hiện điểm trên máy này.' : ''
     };
