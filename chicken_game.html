@@ -5,7 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Săn Gà Thảo Nguyên</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐔</text></svg>">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Săn Gà">
+    <meta name="theme-color" content="#3f7d2c">
+    <!-- Tăng số v mỗi lần cập nhật để trình duyệt không dùng lại bản cũ -->
+    <link rel="stylesheet" href="css/style.css?v=3">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
@@ -21,7 +29,11 @@
         <div id="pops"></div>
         <div id="toast"></div>
         <div id="hurt"></div>
-        <button id="pauseBtn" class="tbtn" aria-label="Tạm dừng">⏸</button>
+        <button id="exitBtn" class="tbtn" aria-label="Thoát toàn màn hình và tạm dừng">
+            <svg class="full" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></svg>
+            <svg class="stop" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+        </button>
+        <button id="fireLeft" class="tbtn" aria-label="Bắn (tay trái)">💥</button>
         <button id="reloadBtn" class="tbtn" aria-label="Nạp đạn">🔄</button>
         <button id="zoomBtn" class="tbtn" aria-label="Ngắm">🔭</button>
         <button id="fireBtn" class="tbtn" aria-label="Bắn">💥</button>
@@ -41,7 +53,8 @@
             <li><kbd>Esc</kbd> tạm dừng</li>
             <li><kbd>M</kbd> tắt tiếng</li>
         </ul>
-        <p class="keys mob">Vuốt để nhìn, kéo ở góc trái dưới để đi, bấm 💥 để bắn và 🔭 để ngắm xa.</p>
+        <p class="keys mob">Vuốt để nhìn, kéo ở góc trái dưới để đi. Giữ 💥 để bắn, kéo 💥 bên phải để vừa bắn vừa ngắm. 🔭 để ngắm xa.</p>
+        <p id="iosHint" class="keys" hidden>iPhone chưa cho trang web tự mở toàn màn hình. Hãy bấm Chia sẻ → Thêm vào MH chính, rồi mở game từ biểu tượng đó.</p>
         <div class="opts">
             <label>Thời điểm <select class="sky">
                 <option value="auto">Tự chuyển</option>
@@ -50,6 +63,11 @@
                 <option value="night">Ban đêm</option>
             </select></label>
             <label>Độ nhạy <input class="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+            <label class="touch-only">Nút bắn trái <select class="leftfire">
+                <option value="always">Luôn hiện</option>
+                <option value="zoom">Chỉ khi ngắm</option>
+                <option value="off">Tắt</option>
+            </select></label>
             <label><input class="quality" type="checkbox"> Đồ họa cao</label>
         </div>
         <p class="foot">Kỷ lục: <b class="best">0</b></p>
@@ -67,6 +85,11 @@
                 <option value="night">Ban đêm</option>
             </select></label>
             <label>Độ nhạy <input class="sens" type="range" min="0.3" max="2.5" step="0.1"></label>
+            <label class="touch-only">Nút bắn trái <select class="leftfire">
+                <option value="always">Luôn hiện</option>
+                <option value="zoom">Chỉ khi ngắm</option>
+                <option value="off">Tắt</option>
+            </select></label>
             <label><input class="quality" type="checkbox"> Đồ họa cao</label>
         </div>
     </section>
@@ -93,12 +116,12 @@
     </section>
 
     <script src="lib/three.min.js"></script>
-    <script src="js/util.js"></script>
-    <script src="js/world.js"></script>
-    <script src="js/chickens.js"></script>
-    <script src="js/effects.js"></script>
-    <script src="js/audio.js"></script>
-    <script src="js/weapon.js"></script>
-    <script src="js/game.js"></script>
+    <script src="js/util.js?v=3"></script>
+    <script src="js/world.js?v=3"></script>
+    <script src="js/chickens.js?v=3"></script>
+    <script src="js/effects.js?v=3"></script>
+    <script src="js/audio.js?v=3"></script>
+    <script src="js/weapon.js?v=3"></script>
+    <script src="js/game.js?v=3"></script>
 </body>
 </html>

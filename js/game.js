@@ -37,7 +37,7 @@
   const weapon = CG.createWeapon(audio);
 
   const isTouch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-  const settings = Object.assign({ sens: 1, high: !isTouch, muted: false, sky: 'auto' }, store.get('settings', {}));
+  const settings = Object.assign({ sens: 1, high: !isTouch, muted: false, sky: 'auto', leftFire: 'always' }, store.get('settings', {}));
   const game = (CG.game = {
     scene, camera, world, player, audio, fx, weapon, settings,
     state: 'menu', level: 1, chickens: [], pickups: [], score: 0, time: ROUND, elapsed: 0,
@@ -45,7 +45,8 @@
   });
 
   const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
-  let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0, firing = false;
+  let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0;
+  const fire = { mouse: false, left: false, right: false }; // các nguồn đang giữ cò
   let spawnT = 0, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
   document.body.classList.toggle('touch', isTouch);
 
@@ -68,6 +69,7 @@
     document.querySelectorAll('.sens').forEach((e) => { e.value = settings.sens; });
     document.querySelectorAll('.quality').forEach((e) => { e.checked = settings.high; });
     document.querySelectorAll('.sky').forEach((e) => { e.value = settings.sky; });
+    document.querySelectorAll('.leftfire').forEach((e) => { e.value = settings.leftFire; });
     resize();
     store.set('settings', settings);
   }
@@ -99,6 +101,7 @@
     });
     put('combo', game.chain > 1 ? `${game.chain} liên tiếp  ×${mult()}` : '', (v) => { hud.combo.textContent = v; hud.comboBar.parentNode.hidden = !v; });
     if (game.chain > 1) hud.comboBar.style.width = clamp(game.chainT / COMBO_TIME, 0, 1) * 100 + '%';
+    put('leftFire', isTouch && (settings.leftFire === 'always' || (settings.leftFire === 'zoom' && zoomOn)), (v) => { $('fireLeft').hidden = !v; if (!v) fire.left = false; });
     const p = [];
     if (game.frenzy > 0) p.push('🔥 ' + Math.ceil(game.frenzy) + 's');
     if (game.slow > 0) p.push('🐌 ' + Math.ceil(game.slow) + 's');
@@ -297,7 +300,31 @@
     if (isTouch || !canvas.requestPointerLock) return;
     try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { /* vẫn chơi được bằng chuột thường */ }); } catch (e) { /* như trên */ }
   }
-  function clearInput() { for (const k in keys) delete keys[k]; firing = zoomOn = false; touch.move = touch.look = null; touch.mx = touch.my = 0; }
+  // Điện thoại: vào trận là toàn màn hình, thoát ra (nút, phím Back, vuốt) thì tạm dừng.
+  const root = document.documentElement;
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+  const askFull = root.requestFullscreen || root.webkitRequestFullscreen;
+  const canFull = isTouch && !standalone && !!askFull;
+  const fullEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  let wasFull = false;
+  document.body.classList.toggle('canfull', canFull);
+  $('iosHint').hidden = !isTouch || standalone || !!askFull;
+  function goFull() {
+    if (!canFull || fullEl()) return;
+    const turn = () => { try { const o = screen.orientation.lock('landscape'); if (o && o.catch) o.catch(() => { /* máy không cho khóa hướng */ }); } catch (e) { /* như trên */ } };
+    try { const p = askFull.call(root, { navigationUI: 'hide' }); if (p && p.then) p.then(turn, () => { /* bị từ chối thì vẫn chơi được */ }); else turn(); } catch (e) { /* như trên */ }
+  }
+  function leaveFull() {
+    pause();
+    if (fullEl()) { const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (p && p.catch) p.catch(() => {}); }
+  }
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach((n) => document.addEventListener(n, () => {
+    const on = !!fullEl();
+    if (!on && wasFull) pause();
+    wasFull = on;
+  }));
+
+  function clearInput() { for (const k in keys) delete keys[k]; zoomOn = fire.mouse = fire.left = fire.right = false; touch.move = touch.look = null; touch.mx = touch.my = 0; }
 
   function start() {
     game.chickens.concat(game.pickups).forEach((o) => { if (!o.removed) o.dispose(); });
@@ -305,7 +332,7 @@
     Object.assign(player, { x: 0, z: 0, yaw: -0.12, pitch: -0.03 });
     spawnT = 0.3; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = 0;
     world.bushes.forEach((b) => { b.busy = false; });
-    weapon.reset(); clearInput(); audio.init(); show(null); lock();
+    weapon.reset(); clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
     toast('Để ý bụi cây rung!');
   }
@@ -316,7 +343,7 @@
   }
   function resume() {
     if (game.state !== 'paused') return;
-    game.state = 'playing'; clearInput(); audio.init(); show(null); lock();
+    game.state = 'playing'; clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
   }
   function finish() {
@@ -350,10 +377,10 @@
   canvas.addEventListener('mousedown', (e) => {
     if (game.state !== 'playing' || isTouch) return;
     if (document.pointerLockElement !== canvas) lock();
-    if (e.button === 0) { firing = true; shoot(); }
+    if (e.button === 0) { fire.mouse = true; shoot(); }
     if (e.button === 2) zoomOn = true;
   });
-  window.addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; if (e.button === 2) zoomOn = false; });
+  window.addEventListener('mouseup', (e) => { if (e.button === 0) fire.mouse = false; if (e.button === 2) zoomOn = false; });
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('pointerlockchange', () => {
     const on = document.pointerLockElement === canvas;
@@ -372,7 +399,7 @@
     if (e.code === 'KeyP' || e.code === 'Escape') pause();
   });
   window.addEventListener('keyup', (e) => { delete keys[e.code]; });
-  window.addEventListener('blur', pause);
+  window.addEventListener('blur', () => { if (!isTouch) pause(); }); // điện thoại dùng visibilitychange, vì vào toàn màn hình có thể gây blur
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
   // Cảm ứng: góc trái dưới để đi, phần còn lại để xoay nhìn.
@@ -405,16 +432,34 @@
   };
   canvas.addEventListener('touchend', touchEnd);
   canvas.addEventListener('touchcancel', touchEnd);
-  const press = (id, down, up) => {
-    $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); if (game.state === 'playing') down(); });
-    if (up) ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => $(id).addEventListener(n, up));
-  };
-  press('fireBtn', () => { firing = true; shoot(); }, () => { firing = false; });
+  const press = (id, down) => $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); if (game.state === 'playing') down(); });
+  // Nút bắn: giữ để bắn liên tục. Nút phải còn kéo được để xoay góc nhìn trong lúc bắn.
+  function fireButton(id, side, drag) {
+    const b = $(id);
+    let pid = null, x = 0, y = 0;
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (game.state !== 'playing' || pid !== null && fire[side]) return;
+      pid = e.pointerId; x = e.clientX; y = e.clientY;
+      try { b.setPointerCapture(pid); } catch (err) { /* con trỏ đã nhả */ }
+      fire[side] = true;
+      shoot();
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== pid || !fire[side]) return;
+      look(e.clientX - x, e.clientY - y, 2.3);
+      x = e.clientX; y = e.clientY;
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => b.addEventListener(n, (e) => { if (e.pointerId === pid) { fire[side] = false; pid = null; } }));
+  }
+  fireButton('fireBtn', 'right', true);
+  fireButton('fireLeft', 'left', false);
   press('zoomBtn', () => { zoomOn = !zoomOn; });
   press('reloadBtn', () => weapon.startReload());
-  press('pauseBtn', pause);
+  $('exitBtn').addEventListener('click', leaveFull);
 
   document.querySelectorAll('.sky').forEach((el) => el.addEventListener('change', () => { settings.sky = el.value; applySettings(); applySky(); }));
+  document.querySelectorAll('.leftfire').forEach((el) => el.addEventListener('change', () => { settings.leftFire = el.value; applySettings(); }));
   $('startBtn').addEventListener('click', start);
   $('playAgain').addEventListener('click', start);
   $('restartBtn').addEventListener('click', start);
@@ -457,7 +502,7 @@
       game.frenzy = Math.max(0, game.frenzy - dt);
       game.slow = Math.max(0, game.slow - dt);
       moving = movePlayer(dt);
-      if (firing && weapon.cd <= 0 && (weapon.ammo > 0 || game.frenzy > 0)) shoot();
+      if ((fire.mouse || fire.left || fire.right) && weapon.cd <= 0 && (weapon.ammo > 0 || game.frenzy > 0)) shoot();
       spawner(dt);
       const cdt = dt * (game.slow > 0 ? 0.4 : 1);
       for (const c of game.chickens) if (!c.removed) c.update(cdt);

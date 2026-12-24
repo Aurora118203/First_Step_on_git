@@ -1,6 +1,6 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 [hidden] { display: none !important; }
-:root { --ink: #22301c; --cream: #fff8e4; --gold: #ffcf3f; --red: #e2412f; --green: #3f7d2c; }
+:root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --ink: #22301c; --cream: #fff8e4; --gold: #ffcf3f; --red: #e2412f; --green: #3f7d2c; }
 html, body { height: 100%; }
 body {
     overflow: hidden; background: #b9cda3; color: var(--cream);
@@ -16,15 +16,15 @@ body.prime #hud { opacity: .01; }
 body.playing #hud { opacity: 1; }
 .chip { position: absolute; top: 18px; padding: 8px 18px 10px; border-radius: 12px; background: rgba(24, 36, 18, .55); font-size: 34px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .chip small { display: block; font-size: 13px; font-weight: 600; opacity: .85; }
-#timer { left: 20px; }
-#ui { right: 20px; text-align: right; }
+#timer { left: 0; right: 0; width: fit-content; min-width: 104px; margin: 0 auto; text-align: center; }
+#ui { right: calc(20px + var(--sr)); text-align: right; }
 #timer.low { background: var(--red); animation: beat 1s infinite; }
 @keyframes beat { 0% { transform: scale(1.12); } 30% { transform: scale(1); } }
 
-#bossBar { position: absolute; top: 22px; left: 50%; width: min(420px, 40vw); transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
+#bossBar { position: absolute; top: 102px; left: 50%; width: min(420px, 40vw); transform: translateX(-50%); text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
 #bossBar div { height: 14px; margin-top: 4px; border-radius: 7px; background: rgba(24, 36, 18, .6); overflow: hidden; }
 #bossFill { display: block; height: 100%; background: var(--red); transition: width .15s; }
-#power { position: absolute; top: 106px; left: 24px; font-size: 22px; font-weight: 700; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); white-space: pre; }
+#power { position: absolute; top: 104px; right: calc(24px + var(--sr)); font-size: 22px; font-weight: 700; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); white-space: pre; }
 
 #crosshair { position: absolute; left: 50%; top: 50%; --gap: 9px; filter: drop-shadow(0 0 2px rgba(0, 0, 0, .75)); }
 #crosshair i { position: absolute; background: #fff; }
@@ -45,7 +45,7 @@ body.playing #hud { opacity: 1; }
 #comboBox div + div { width: 130px; height: 5px; margin: 6px auto 0; border-radius: 3px; background: rgba(24, 36, 18, .55); overflow: hidden; }
 #comboBar { display: block; height: 100%; background: var(--gold); }
 
-#ammo { position: absolute; right: 24px; bottom: 24px; display: flex; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(24, 36, 18, .55); }
+#ammo { position: absolute; right: calc(24px + var(--sr)); bottom: 24px; display: flex; gap: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(24, 36, 18, .55); }
 #ammo i { width: 13px; height: 32px; border-radius: 4px 4px 2px 2px; background: linear-gradient(#d8392b 0 70%, var(--gold) 70%); transition: opacity .1s, transform .1s; }
 #ammo i.used { opacity: .22; transform: translateY(4px); }
 #ammo.frenzy i { background: linear-gradient(#ff8a3c 0 70%, #fff0b0 70%); }
@@ -66,11 +66,16 @@ body.playing #hud { opacity: 1; }
 /* Nút cảm ứng */
 .tbtn { display: none; position: absolute; pointer-events: auto; border: 2px solid rgba(255, 248, 228, .6); border-radius: 50%; background: rgba(24, 36, 18, .5); color: var(--cream); font-size: 26px; width: 62px; height: 62px; touch-action: none; }
 .touch.playing .tbtn { display: block; }
-#fireBtn { right: 26px; bottom: 96px; width: 96px; height: 96px; font-size: 40px; }
-#zoomBtn { right: 136px; bottom: 88px; }
-#reloadBtn { right: 126px; bottom: 164px; }
-#pauseBtn { left: 24px; top: 108px; width: 48px; height: 48px; font-size: 20px; }
-.touch #power { top: 170px; }
+#fireBtn { right: calc(26px + var(--sr)); bottom: 96px; width: 96px; height: 96px; font-size: 40px; }
+#zoomBtn { right: calc(136px + var(--sr)); bottom: 88px; }
+#reloadBtn { right: calc(126px + var(--sr)); bottom: 164px; }
+#fireLeft { left: calc(20px + var(--sl)); bottom: calc(55% + 10px); width: 78px; height: 78px; font-size: 32px; } /* ngay trên vùng kéo để đi */
+#exitBtn { left: calc(20px + var(--sl)); top: 14px; width: 52px; height: 52px; padding: 0; }
+#exitBtn svg { display: block; margin: auto; }
+#exitBtn .full, .canfull #exitBtn .stop { display: none; }
+.canfull #exitBtn .full { display: block; }
+.touch-only { display: none !important; }
+.touch .touch-only { display: flex !important; }
 
 #muteBtn { position: fixed; left: 20px; bottom: 20px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(24, 36, 18, .5); font-size: 20px; cursor: pointer; z-index: 3; }
 body.playing #muteBtn { display: none; }
@@ -105,6 +110,12 @@ kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #
 #stats div { display: flex; justify-content: space-between; padding: 8px 4px; border-bottom: 1px solid #e3d9b8; font-size: 17px; }
 @media (max-width: 480px) { ul.keys { grid-template-columns: 1fr; } .panel { padding: 24px 20px; } .chip { font-size: 26px; } }
 @media (max-height: 480px) {
+    .chip { top: 12px; padding: 5px 14px 6px; font-size: 26px; }
+    .chip small { font-size: 12px; }
+    #bossBar { top: 74px; font-size: 14px; }
+    #bossBar div { height: 10px; margin-top: 2px; }
+    #power { top: 76px; font-size: 18px; }
+    #toast { top: 30%; }
     .panel { padding: 16px 28px; }
     .panel h1 { font-size: 28px; }
     .lead { margin: 6px 0 12px; font-size: 15px; }
@@ -116,3 +127,4 @@ kbd { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #
     #stats { margin-bottom: 12px; }
     #stats div { padding: 3px 4px; font-size: 14px; }
 }
+@media (orientation: portrait) { #power { top: 152px; } }
