@@ -1,0 +1,583 @@
+// Vòng lặp chính: điều khiển, bắn, sinh gà, tính điểm, giao diện.
+(function () {
+  'use strict';
+  const CG = window.CG, { clamp, lerp, rand, pick } = CG;
+  const $ = (id) => document.getElementById(id);
+
+  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, ROAM = 20, EYE = 1.75;
+  const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45;
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('sanga.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('sanga.' + k, JSON.stringify(v)); } catch (e) { /* chế độ riêng tư */ } }
+  };
+
+  const canvas = $('gameCanvas');
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (e) {
+    $('noWebgl').hidden = false;
+    $('menu').hidden = true;
+    return;
+  }
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.85;
+  renderer.autoClear = false;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1200);
+  camera.rotation.order = 'YXZ';
+  const world = CG.createWorld(scene);
+  const player = { x: 0, z: 0, yaw: -0.12, pitch: -0.03 };
+  const audio = CG.createAudio(player);
+  const fx = CG.createEffects(scene, world);
+  const weapon = CG.createWeapon(audio);
+
+  const isTouch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  const settings = Object.assign({ sens: 1, high: !isTouch, muted: false, sky: 'auto' }, store.get('settings', {}));
+  const game = (CG.game = {
+    scene, camera, world, player, audio, fx, weapon, settings,
+    state: 'menu', level: 1, chickens: [], pickups: [], score: 0, time: ROUND, elapsed: 0,
+    chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: null, best: store.get('best', 0)
+  });
+
+  const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
+  let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0, firing = false;
+  let spawnT = 0, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
+  document.body.classList.toggle('touch', isTouch);
+
+  // ---------- Kích thước và chất lượng ----------
+  let resScale = 1;
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.high ? 1.75 : 1) * resScale);
+    renderer.setSize(w, h, false);
+    camera.aspect = weapon.camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    weapon.camera.fov = w < h ? 64 : 52;
+    weapon.camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  function applySettings() {
+    world.setQuality(settings.high);
+    audio.setMuted(settings.muted);
+    $('muteBtn').textContent = settings.muted ? '🔇' : '🔊';
+    document.querySelectorAll('.sens').forEach((e) => { e.value = settings.sens; });
+    document.querySelectorAll('.quality').forEach((e) => { e.checked = settings.high; });
+    document.querySelectorAll('.sky').forEach((e) => { e.value = settings.sky; });
+    resize();
+    store.set('settings', settings);
+  }
+
+  // ---------- Thời điểm trong ngày ----------
+  function skyTime() {
+    const fixed = { day: 0, dusk: 1, night: 2 }[settings.sky];
+    if (fixed !== undefined) return fixed;
+    // Tự chuyển: ngày, hoàng hôn quanh giây 35, đêm từ giây 65.
+    const e = game.state === 'menu' ? 0 : game.elapsed;
+    return CG.smooth(10, 32, e) + CG.smooth(40, 65, e);
+  }
+  function applySky() { world.setTime(skyTime()); weapon.matchLight(world); }
+
+  // ---------- Giao diện ----------
+  const hud = { score: $('scoreValue'), time: $('timeValue'), timer: $('timer'), ammo: $('ammo'), combo: $('combo'), comboBar: $('comboBar'), level: $('levelValue'), boss: $('bossBar'), bossFill: $('bossFill'), power: $('power'), cross: $('crosshair') };
+  for (let i = 0; i < weapon.MAX; i++) hud.ammo.appendChild(document.createElement('i'));
+  const cache = {};
+  const put = (k, v, fn) => { if (cache[k] !== v) { cache[k] = v; fn(v); } };
+  const mult = () => Math.min(5, 1 + Math.floor(game.chain / 3));
+
+  function drawHud() {
+    put('score', game.score, (v) => { hud.score.textContent = v; });
+    put('time', Math.max(0, Math.ceil(game.time)), (v) => { hud.time.textContent = v; hud.timer.classList.toggle('low', v <= 10); });
+    put('level', game.level, (v) => { hud.level.textContent = v; });
+    put('ammo', (game.frenzy > 0 ? 'f' : '') + weapon.ammo, () => {
+      hud.ammo.classList.toggle('frenzy', game.frenzy > 0);
+      [...hud.ammo.children].forEach((e, i) => e.classList.toggle('used', game.frenzy <= 0 && i >= weapon.ammo));
+    });
+    put('combo', game.chain > 1 ? `${game.chain} liên tiếp  ×${mult()}` : '', (v) => { hud.combo.textContent = v; hud.comboBar.parentNode.hidden = !v; });
+    if (game.chain > 1) hud.comboBar.style.width = clamp(game.chainT / COMBO_TIME, 0, 1) * 100 + '%';
+    const p = [];
+    if (game.frenzy > 0) p.push('🔥 ' + Math.ceil(game.frenzy) + 's');
+    if (game.slow > 0) p.push('🐌 ' + Math.ceil(game.slow) + 's');
+    put('power', p.join('   '), (v) => { hud.power.textContent = v; });
+    const b = game.chickens.find((c) => c.type === 'boss' && c.shootable);
+    put('boss', b ? b.hp : -1, (v) => { hud.boss.hidden = v < 0; if (b) hud.bossFill.style.width = v / b.maxHp * 100 + '%'; });
+  }
+
+  let toastT = 0;
+  function toast(text, cls) {
+    const e = $('toast');
+    e.textContent = text;
+    e.className = 'show ' + (cls || '');
+    toastT = 1.7;
+  }
+  const tmp = new THREE.Vector3();
+  function popup(pos, text, cls) {
+    tmp.copy(pos).project(camera);
+    if (tmp.z > 1) return;
+    const e = document.createElement('div');
+    e.className = 'pop ' + (cls || '');
+    e.textContent = text;
+    e.style.left = (tmp.x * 0.5 + 0.5) * 100 + '%';
+    e.style.top = (0.5 - tmp.y * 0.5) * 100 + '%';
+    $('pops').appendChild(e);
+    setTimeout(() => e.remove(), 1000);
+  }
+  function flashCross(cls) {
+    hud.cross.classList.remove('hit', 'kill');
+    void hud.cross.offsetWidth;
+    hud.cross.classList.add(cls);
+  }
+
+  // ---------- Bắn ----------
+  const dir = new THREE.Vector3(), eye = new THREE.Vector3(), q = new THREE.Vector3(), muzzle = new THREE.Vector3(), end = new THREE.Vector3(), right = new THREE.Vector3();
+
+  function aimDir() {
+    const cp = Math.cos(player.pitch);
+    return dir.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
+  }
+  function blocked(to) { // đồi đất che khuất mục tiêu
+    for (let i = 1; i < 24; i++) {
+      q.copy(eye).lerp(to, i / 24);
+      if (world.heightAt(q.x, q.z) > q.y + 0.15) return true;
+    }
+    return false;
+  }
+  function groundHit(d) {
+    let prev = 0;
+    for (let t = 0.8; t < RANGE; t += 0.6 + t * 0.02) {
+      q.copy(eye).addScaledVector(d, t);
+      const h = world.heightAt(q.x, q.z), wet = h < world.WATER_Y;
+      if (q.y < Math.max(h, world.WATER_Y)) return { t: (t + prev) / 2, wet };
+      prev = t;
+    }
+    return null;
+  }
+  // Chùm đạn nở theo khoảng cách; ngắm (zoom) thì chụm hơn.
+  function targetsInCone(list) {
+    const spread = lerp(0.02, 0.012, zoom) + (isTouch ? 0.012 : 0), out = [];
+    for (const c of list) {
+      if (!c.shootable) continue;
+      const ctr = c.center, along = q.copy(ctr).sub(eye).dot(dir);
+      if (along < 0.5 || along > RANGE) continue;
+      const off = Math.sqrt(Math.max(0, q.lengthSq() - along * along));
+      if (off < c.radius + along * spread && !blocked(ctr)) out.push({ c, along });
+    }
+    return out.sort((a, b) => a.along - b.along);
+  }
+
+  function shoot() {
+    if (!weapon.tryFire(game.frenzy > 0)) return;
+    aimDir();
+    eye.copy(camera.position);
+    game.stats.shots++;
+    const eggs = targetsInCone(game.pickups), hits = targetsInCone(game.chickens);
+
+    right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+    muzzle.copy(eye).addScaledVector(dir, 1.3).addScaledVector(right, 0.22 * (1 - zoom)).setY(eye.y + dir.y * 1.3 - 0.13);
+    const dist = hits.length ? hits[0].along : 0;
+    for (let i = 0; i < 6; i++) {
+      const s = lerp(0.022, 0.012, zoom), d = end.copy(dir).add(tmp.set(rand(-s, s), rand(-s, s), rand(-s, s))).normalize().clone();
+      const g = groundHit(d), len = dist || (g ? g.t : RANGE);
+      end.copy(eye).addScaledVector(d, len);
+      fx.tracer(muzzle, end);
+      if (!dist && g && i < 3) {
+        if (g.wet) { fx.splash(end.x, end.z); if (!i) audio.splash(end); } else fx.dust(end, 5);
+      }
+    }
+    for (const b of world.bushes) if (CG.segDist(eye.x, eye.z, eye.x + dir.x * 70, eye.z + dir.z * 70, b.x, b.z) < 1.2 && !b.busy) b.shake = Math.max(b.shake, 0.4);
+    player.pitch = clamp(player.pitch + lerp(0.018, 0.009, zoom), -1.3, 1.3);
+    shake = Math.max(shake, 0.25);
+
+    if (eggs.length) eggs.forEach((e) => collect(e.c));
+    if (hits.length) {
+      game.stats.hits++;
+      let kills = 0;
+      for (const h of hits) if (h.c.hit(dir, 1)) { kills++; onKill(h.c, h.along); } else {
+        fx.feathers(h.c.center, [h.c.T.body, h.c.T.wing], 9);
+        audio.bossHit(h.c.pos);
+        game.chainT = COMBO_TIME;
+      }
+      if (kills > 1) {
+        const bonus = 25 * (kills - 1) * mult();
+        game.score += bonus;
+        toast(`1 phát ${kills} gà! +${bonus}`, 'gold');
+      }
+      flashCross(kills ? 'kill' : 'hit');
+    } else if (!eggs.length && game.frenzy <= 0) {
+      game.chain = 0; // bắn trượt là mất chuỗi
+    } else if (eggs.length) flashCross('hit');
+    for (const c of game.chickens) if (c.alive) c.scare();
+  }
+
+  function onKill(c, d) {
+    const S = game.stats, far = d > 28 ? Math.round(d - 28) : 0;
+    game.chain++; game.chainT = COMBO_TIME;
+    const pts = (c.T.score + far) * mult();
+    game.score += pts;
+    S.kills++;
+    S.combo = Math.max(S.combo, game.chain);
+    S.far = Math.max(S.far, d);
+    fx.feathers(c.center, [c.T.body, c.T.wing, c.T.tail], c.type === 'boss' ? 90 : 20);
+    popup(c.center, '+' + pts + (far >= 10 ? '  bắn xa ' + Math.round(d) + 'm' : ''), c.type === 'gold' || c.type === 'boss' ? 'gold' : far >= 10 ? 'far' : '');
+    audio.squawk(c.pos);
+    audio.ding(game.chain);
+    if (c.type === 'boss') { game.time += 10; toast('Hạ Gà trùm! +10 giây', 'gold'); audio.power(); }
+    else if (Math.random() < (c.type === 'gold' ? 1 : 0.13) && game.pickups.length < 2) {
+      const kind = Math.random() < Math.max(0.25, 0.6 - game.level * 0.05) ? 'time' : pick(['frenzy', 'slow']);
+      game.pickups.push(new CG.Pickup(game, kind, c.pos));
+    }
+  }
+  function collect(p) {
+    if (p.kind === 'time') game.time += 6;
+    else if (p.kind === 'frenzy') { game.frenzy = 7; weapon.reset(); }
+    else game.slow = 6;
+    fx.feathers(p.center, [p.P.color, 0xffffff], 16);
+    toast(p.P.text, 'gold');
+    audio.power();
+    p.dispose();
+  }
+
+  // Trùm: rung đất khi bước, tới nơi thì cướp thời gian.
+  game.bossStep = (c, d) => { audio.stomp(c.pos); shake = Math.max(shake, clamp(0.55 - d * 0.012, 0, 0.45)); fx.dust(c.pos, 5); };
+  game.bossReached = (c) => {
+    game.time -= 8; game.chain = 0; shake = 1.2;
+    $('hurt').classList.remove('on'); void $('hurt').offsetWidth; $('hurt').classList.add('on');
+    toast('Gà trùm cướp 8 giây!', 'bad');
+    audio.hurt();
+    fx.feathers(c.center, [c.T.body, c.T.wing], 50);
+    c.dispose();
+  };
+
+  // ---------- Sinh gà ----------
+  function pickBush() {
+    const free = world.bushes.filter((b) => { const d = Math.hypot(b.x - player.x, b.z - player.z); return !b.busy && d > 9 && d < 66; });
+    // Đa số chui ra trong tầm nhìn, đôi khi ở sau lưng để phải lắng nghe.
+    const seen = free.filter((b) => Math.abs(CG.wrapAngle(Math.atan2(-(b.x - player.x), -(b.z - player.z)) - player.yaw)) < 0.85);
+    return seen.length && Math.random() < 0.82 ? pick(seen) : free.length ? pick(free) : null;
+  }
+  function chooseType() {
+    const L = game.level, w = { white: 10, brown: 2 + L * 1.6, flyer: 2.5 + L * 1.5, swimmer: 2.6, gold: 0.5 + L * 0.12 };
+    let r = Math.random() * Object.values(w).reduce((a, b) => a + b, 0);
+    for (const k in w) if ((r -= w[k]) <= 0) return k;
+    return 'white';
+  }
+  game.spawn = function (type, bush) {
+    if (type !== 'swimmer' && !(bush = bush || pickBush())) return null;
+    const c = new CG.Chicken(game, type, bush || null);
+    game.chickens.push(c);
+    return c;
+  };
+  function spawner(dt) {
+    const alive = game.chickens.filter((c) => c.alive).length, cap = Math.min(14, 5 + game.level);
+    spawnT -= dt;
+    if (spawnT <= 0 && alive < cap) {
+      const type = chooseType();
+      if (type === 'swimmer' && game.chickens.filter((c) => c.type === 'swimmer' && c.alive).length >= 2) return;
+      game.spawn(type);
+      if (type === 'white' && Math.random() < 0.3) game.spawn('white'); // đi theo đôi
+      spawnT = Math.max(0.42, 1.35 - game.level * 0.13) * rand(0.7, 1.3);
+    }
+    if (game.elapsed > nextBoss && !game.chickens.some((c) => c.type === 'boss' && c.alive)) {
+      const far = world.bushes.filter((b) => { const d = Math.hypot(b.x - player.x, b.z - player.z); return !b.busy && d > 32 && d < 60 && Math.abs(CG.wrapAngle(Math.atan2(-(b.x - player.x), -(b.z - player.z)) - player.yaw)) < 1.2; });
+      if (far.length) {
+        nextBoss = game.elapsed + BOSS_EVERY;
+        game.spawn('boss', pick(far));
+        toast('⚠ Gà trùm xuất hiện!', 'bad');
+      }
+    }
+  }
+
+  // ---------- Trạng thái ----------
+  function show(id) { ['menu', 'pause', 'gameOver'].forEach((k) => { $(k).hidden = k !== id; }); document.body.classList.toggle('playing', !id); }
+  function lock() {
+    if (isTouch || !canvas.requestPointerLock) return;
+    try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { /* vẫn chơi được bằng chuột thường */ }); } catch (e) { /* như trên */ }
+  }
+  function clearInput() { for (const k in keys) delete keys[k]; firing = zoomOn = false; touch.move = touch.look = null; touch.mx = touch.my = 0; }
+
+  function start() {
+    game.chickens.concat(game.pickups).forEach((o) => { if (!o.removed) o.dispose(); });
+    Object.assign(game, { state: 'playing', chickens: [], pickups: [], score: 0, time: ROUND, elapsed: 0, level: 1, chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: { shots: 0, hits: 0, kills: 0, combo: 0, far: 0 } });
+    Object.assign(player, { x: 0, z: 0, yaw: -0.12, pitch: -0.03 });
+    spawnT = 0.3; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = 0;
+    world.bushes.forEach((b) => { b.busy = false; });
+    weapon.reset(); clearInput(); audio.init(); show(null); lock();
+    if (document.activeElement) document.activeElement.blur();
+    toast('Để ý bụi cây rung!');
+  }
+  function pause() {
+    if (game.state !== 'playing') return;
+    game.state = 'paused'; clearInput(); show('pause');
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  function resume() {
+    if (game.state !== 'paused') return;
+    game.state = 'playing'; clearInput(); audio.init(); show(null); lock();
+    if (document.activeElement) document.activeElement.blur();
+  }
+  function finish() {
+    game.state = 'over'; game.time = 0;
+    clearInput();
+    const S = game.stats, record = game.score > game.best;
+    if (record) { game.best = game.score; store.set('best', game.best); }
+    $('finalScore').textContent = game.score;
+    $('record').hidden = !record;
+    $('stats').innerHTML = [['Kỷ lục', game.best], ['Gà hạ được', S.kills], ['Độ chính xác', (S.shots ? Math.round(S.hits / S.shots * 100) : 0) + '%'], ['Chuỗi dài nhất', S.combo], ['Phát xa nhất', Math.round(S.far) + ' m']]
+      .map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
+    document.querySelectorAll('.best').forEach((e) => { e.textContent = game.best; });
+    audio.end();
+    if (document.pointerLockElement) document.exitPointerLock();
+    show('gameOver');
+    drawHud();
+    // Chặn cú bấm bắn cuối cùng lỡ trúng nút "Chơi lại".
+    $('playAgain').disabled = true;
+    setTimeout(() => { $('playAgain').disabled = false; }, 700);
+  }
+  Object.assign(game, { start, pause, resume, shoot, finish });
+
+  // ---------- Điều khiển ----------
+  function look(dx, dy, k) {
+    const s = 0.0021 * settings.sens * (k || 1) * (camera.fov / FOV);
+    player.yaw -= dx * s;
+    player.pitch = clamp(player.pitch - dy * s, -1.3, 1.3);
+    lookX += dx * s; lookY += dy * s;
+  }
+  document.addEventListener('mousemove', (e) => { if (game.state === 'playing' && !isTouch) look(clamp(e.movementX, -400, 400), clamp(e.movementY, -400, 400)); });
+  canvas.addEventListener('mousedown', (e) => {
+    if (game.state !== 'playing' || isTouch) return;
+    if (document.pointerLockElement !== canvas) lock();
+    if (e.button === 0) { firing = true; shoot(); }
+    if (e.button === 2) zoomOn = true;
+  });
+  window.addEventListener('mouseup', (e) => { if (e.button === 0) firing = false; if (e.button === 2) zoomOn = false; });
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('pointerlockchange', () => {
+    const on = document.pointerLockElement === canvas;
+    if (!on && wasLocked) pause();
+    wasLocked = on;
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyM' && !e.repeat) { settings.muted = !settings.muted; applySettings(); return; }
+    if (game.state === 'paused' && e.code === 'KeyP' && !e.repeat) { resume(); return; }
+    if (game.state !== 'playing') return;
+    if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
+    keys[e.code] = true;
+    if (e.repeat) return;
+    if (e.code === 'KeyR') weapon.startReload();
+    if (e.code === 'Space') shoot();
+    if (e.code === 'KeyP' || e.code === 'Escape') pause();
+  });
+  window.addEventListener('keyup', (e) => { delete keys[e.code]; });
+  window.addEventListener('blur', pause);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+  // Cảm ứng: góc trái dưới để đi, phần còn lại để xoay nhìn.
+  canvas.addEventListener('touchstart', (e) => {
+    if (game.state !== 'playing') return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      const o = { id: t.identifier, x: t.clientX, y: t.clientY };
+      if (!touch.move && t.clientX < innerWidth * 0.38 && t.clientY > innerHeight * 0.45) touch.move = o;
+      else if (!touch.look) touch.look = o;
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (touch.move && t.identifier === touch.move.id) {
+        touch.mx = clamp((t.clientX - touch.move.x) / 50, -1, 1);
+        touch.my = clamp((t.clientY - touch.move.y) / 50, -1, 1);
+      } else if (touch.look && t.identifier === touch.look.id) {
+        look(t.clientX - touch.look.x, t.clientY - touch.look.y, 2.3);
+        touch.look.x = t.clientX; touch.look.y = t.clientY;
+      }
+    }
+  }, { passive: false });
+  const touchEnd = (e) => {
+    for (const t of e.changedTouches) {
+      if (touch.move && t.identifier === touch.move.id) { touch.move = null; touch.mx = touch.my = 0; }
+      if (touch.look && t.identifier === touch.look.id) touch.look = null;
+    }
+  };
+  canvas.addEventListener('touchend', touchEnd);
+  canvas.addEventListener('touchcancel', touchEnd);
+  const press = (id, down, up) => {
+    $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); if (game.state === 'playing') down(); });
+    if (up) ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => $(id).addEventListener(n, up));
+  };
+  press('fireBtn', () => { firing = true; shoot(); }, () => { firing = false; });
+  press('zoomBtn', () => { zoomOn = !zoomOn; });
+  press('reloadBtn', () => weapon.startReload());
+  press('pauseBtn', pause);
+
+  document.querySelectorAll('.sky').forEach((el) => el.addEventListener('change', () => { settings.sky = el.value; applySettings(); applySky(); }));
+  $('startBtn').addEventListener('click', start);
+  $('playAgain').addEventListener('click', start);
+  $('restartBtn').addEventListener('click', start);
+  $('resumeBtn').addEventListener('click', resume);
+  $('muteBtn').addEventListener('click', () => { settings.muted = !settings.muted; applySettings(); $('muteBtn').blur(); });
+  document.querySelectorAll('.sens').forEach((el) => el.addEventListener('input', () => { settings.sens = +el.value; applySettings(); }));
+  document.querySelectorAll('.quality').forEach((el) => el.addEventListener('change', () => { settings.high = el.checked; resScale = 1; applySettings(); }));
+
+  // ---------- Vòng lặp ----------
+  function movePlayer(dt) {
+    let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - touch.my;
+    let s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + touch.mx;
+    const l = Math.hypot(f, s);
+    if (l > 1) { f /= l; s /= l; }
+    const sp = lerp(5, 2.2, zoom), sy = Math.sin(player.yaw), cy = Math.cos(player.yaw), k = Math.min(1, dt * 10);
+    vx = lerp(vx, (-sy * f + cy * s) * sp, k);
+    vz = lerp(vz, (-cy * f - sy * s) * sp, k);
+    let x = player.x + vx * dt, z = player.z + vz * dt;
+    const d = Math.hypot(x, z);
+    if (d > ROAM) { x *= ROAM / d; z *= ROAM / d; }
+    for (const b of world.bushes) { // không đi xuyên bụi
+      const bx = x - b.x, bz = z - b.z, bd = Math.hypot(bx, bz), r = b.s * 1.3 + 0.35;
+      if (bd < r && bd > 0) { x = b.x + bx / bd * r; z = b.z + bz / bd * r; }
+    }
+    player.x = x; player.z = z;
+    return Math.hypot(vx, vz) > 0.6;
+  }
+
+  function tick(dt) {
+    let moving = false;
+    if (game.state === 'playing') {
+      game.elapsed += dt;
+      game.time -= dt;
+      const L = 1 + Math.floor(game.elapsed / 20);
+      if (L > game.level) { game.level = L; if (!game.chickens.some((c) => c.type === 'boss' && c.alive)) toast('Cấp ' + L); }
+      const s = Math.ceil(game.time);
+      if (s <= 5 && s > 0 && s !== lastTick) audio.tick();
+      lastTick = s;
+      if (game.chain && (game.chainT -= dt) <= 0) game.chain = 0;
+      game.frenzy = Math.max(0, game.frenzy - dt);
+      game.slow = Math.max(0, game.slow - dt);
+      moving = movePlayer(dt);
+      if (firing && weapon.cd <= 0 && (weapon.ammo > 0 || game.frenzy > 0)) shoot();
+      spawner(dt);
+      const cdt = dt * (game.slow > 0 ? 0.4 : 1);
+      for (const c of game.chickens) if (!c.removed) c.update(cdt);
+      for (const p of game.pickups) if (!p.removed) p.update(dt);
+      game.chickens = game.chickens.filter((c) => !c.removed);
+      game.pickups = game.pickups.filter((p) => !p.removed);
+    } else if (game.state === 'menu') {
+      player.yaw = -0.1 + Math.sin(performance.now() * 0.00008) * 0.45;
+    }
+
+    if (game.state !== 'paused') {
+      applySky();
+      world.update(dt); fx.update(dt); audio.ambient(world.hour);
+      zoom = lerp(zoom, zoomOn && game.state === 'playing' && !weapon.reloading ? 1 : 0, Math.min(1, dt * 11));
+      weapon.update(dt, { zoom, moving, lookX, lookY, frenzy: game.frenzy > 0 });
+      shake = Math.max(0, shake - dt * 2.4);
+      if (toastT > 0 && (toastT -= dt) <= 0) $('toast').className = '';
+    }
+    lookX = lookY = 0;
+
+    const fov = lerp(FOV, ZOOM_FOV, zoom);
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    camera.position.set(player.x, world.heightAt(player.x, player.z) + EYE + (moving ? Math.sin(weapon.bob) * 0.035 : 0), player.z);
+    const j = shake * shake * 0.03;
+    camera.rotation.set(player.pitch + rand(-j, j), player.yaw + rand(-j, j), rand(-j, j) * 0.6);
+    camera.updateMatrixWorld();
+    hud.cross.style.setProperty('--gap', 9 + weapon.kick * 12 + (moving ? 4 : 0) - zoom * 4 + 'px');
+    if (game.state === 'playing') {
+      drawHud();
+      if (game.time <= 0) finish();
+    }
+  }
+  game.tick = tick;
+
+  function render() {
+    renderer.clear();
+    renderer.render(scene, camera);
+    if (game.state === 'playing' || game.state === 'paused') { renderer.clearDepth(); renderer.render(weapon.scene, weapon.camera); }
+  }
+  game.render = render;
+
+  // Tự hạ độ phân giải nếu máy yếu.
+  let slowAcc = 0, frames = 0;
+  function adapt(raw) {
+    if (game.state !== 'playing' || raw > 0.25) { slowAcc = frames = 0; return; }
+    slowAcc += raw;
+    if (++frames < 90) return;
+    if (slowAcc / frames > 0.026 && resScale > 0.55) { resScale -= 0.15; resize(); }
+    slowAcc = frames = 0;
+  }
+
+  // Dựng sẵn mô hình, shader và texture để không bị khựng khi chúng xuất hiện lần đầu.
+  function warmUp() {
+    const props = Object.keys(CG.TYPES).map((type, i) => {
+      const m = CG.makeModel(type);
+      m.root.position.set(i - 2, 2, -8);
+      return m.root;
+    });
+    const eggs = Object.keys(CG.PICKUPS).map((k, i) => new CG.Pickup(game, k, { x: i - 1, z: -7 }));
+    scene.add(...props);
+    const hidden = [], culled = [];
+    [scene, weapon.scene].forEach((s) => s.traverse((o) => {
+      if (!o.visible) { hidden.push(o); o.visible = true; }
+      if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } // vật ngoài khung nhìn cũng phải được dựng
+    }));
+    camera.position.set(0, world.heightAt(0, 0) + EYE, 0);
+    camera.updateMatrixWorld();
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.render(weapon.scene, weapon.camera);
+    hidden.forEach((o) => { o.visible = false; });
+    culled.forEach((o) => { o.frustumCulled = true; });
+    scene.remove(...props);
+    eggs.forEach((e) => e.dispose());
+  }
+
+  // Vẽ trước chữ và bóng đổ của HUD (gần như trong suốt, sau menu) vì lần vẽ đầu của trình duyệt khá chậm.
+  function primeHud() {
+    const box = hud.comboBar.parentNode, pops = ['', 'far', 'gold'].map((c) => {
+      const e = document.createElement('div');
+      e.className = 'pop ' + c; e.textContent = '+0123456789 bắn xa m';
+      e.style.cssText = 'left:50%;top:50%;animation-duration:9s';
+      $('pops').appendChild(e);
+      return e;
+    });
+    drawHud();
+    hud.combo.textContent = '2 liên tiếp  ×1'; box.hidden = hud.boss.hidden = false;
+    hud.power.textContent = '🔥 7s   🐌 6s';
+    toast('Để ý bụi cây rung!'); hud.cross.classList.add('kill'); $('hurt').classList.add('on'); hud.timer.classList.add('low');
+    hud.ammo.lastChild.classList.add('used');
+    document.body.classList.add('prime');
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      pops.forEach((e) => e.remove());
+      hud.combo.textContent = hud.power.textContent = ''; box.hidden = hud.boss.hidden = true;
+      hud.cross.classList.remove('kill'); $('hurt').classList.remove('on'); hud.timer.classList.remove('low');
+      hud.ammo.lastChild.classList.remove('used');
+      document.body.classList.remove('prime');
+    };
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const raw = (now - last) / 1000;
+    last = now;
+    if (game.manual) return; // dùng khi kiểm thử
+    adapt(raw);
+    tick(clamp(raw, 0, 0.05));
+    render();
+  }
+
+  document.querySelectorAll('.best').forEach((e) => { e.textContent = game.best; });
+  applySettings();
+  show('menu');
+  warmUp();
+  const endPrime = primeHud();
+  $('startBtn').addEventListener('click', endPrime);
+  setTimeout(endPrime, 1500);
+  requestAnimationFrame(frame);
+})();
