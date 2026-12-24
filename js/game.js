@@ -790,7 +790,7 @@
   }
   game.gpuTip = gpuTip;
   function countFps(raw) {
-    if (isTouch || game.state !== 'menu' || raw > 0.5) { fpsT = fpsN = 0; return; }
+    if (isTouch || game.state !== 'menu' || raw > 5) { fpsT = fpsN = 0; return; }
     fpsT += raw; fpsN++;
     if (fpsT >= 1) { gpuTip(Math.round(fpsN / fpsT), gpu, windows); fpsT = fpsN = 0; }
   }
