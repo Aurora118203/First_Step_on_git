@@ -75,10 +75,10 @@
       remove(f) { list = list.filter((e) => e !== f); save(); rebuild(); },
       clear() { list = []; save(); rebuild(); },
       light(dark) { shade.setScalar(1 - dark * 0.35); for (const k in mats) mats[k].forEach((m) => m.color.copy(shade)); },
-      // Gà thường chỉ thỉnh thoảng mang mặt, để vẫn phân biệt được các loại gà.
+      // Gà và rắn chỉ thỉnh thoảng mang mặt (bắn được nhiều điểm hơn), Gà trùm thì luôn mang.
       sprite(kind, size) {
         const from = mats[kind];
-        if (!from.length || (kind === 'chicken' && Math.random() > 0.65)) return null;
+        if (!from.length || (kind !== 'boss' && Math.random() >= CG.game.rules.faceRate)) return null;
         const s = new THREE.Sprite(CG.pick(from));
         s.center.set(0.5, 1 - CY / H);
         s.scale.set(size, size * H / W, 1);

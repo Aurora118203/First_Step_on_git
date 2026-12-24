@@ -145,6 +145,7 @@
           `Bắn xa: quá ${R.far} m thì cứ mỗi mét được cộng 1 điểm.`,
           `Bắn liên tiếp: cứ ${R.chainStep} con thì hệ số tăng thêm 1, cao nhất ×${R.maxMult}. Bắn trượt hoặc ${R.comboTime} giây không trúng là mất chuỗi.`,
           `Một phát nhiều con: mỗi con thêm được ${R.multi} điểm, nhân với hệ số.`,
+          `Nếu bạn đã gắn mặt bạn bè: khoảng ${R.faceRate * 100}% gà và rắn mang mặt, bắn trúng được ×${R.face} điểm. Gà trùm luôn mang mặt nhưng điểm như thường.`,
           `Cứ ${R.level} giây lên một cấp, gà ra dày và chạy nhanh hơn.`
         ])]),
         section('Trứng thưởng (bắn vào trứng để nhận)', [
@@ -161,6 +162,11 @@
           'Hàng cọc dây cờ và phao là ranh giới. Bên trong có bãi cát, bãi đá, vài gò đất và một góc hồ.',
           'Đứng trên gò thì nhìn xa hơn. Gà có thể khuất sau gò, bước sang bên để thấy.',
           'Lội được xuống hồ nhưng đi chậm gần một nửa. Rắn và Gà trùm vẫn đuổi theo dưới nước.'
+        ])]),
+        section('Gà trùm và điểm yếu', [lines([
+          `Vòng đỏ trên mình Gà trùm là điểm yếu. Bắn trúng vòng thì sát thương ×${R.weak}.`,
+          'Sau mỗi phát bắn, vòng đỏ nhảy sang chỗ khác, nên phải ngắm lại.',
+          `Gà trùm có ${T.boss.hp} máu: bắn thường mất ${T.boss.hp} phát, toàn trúng điểm yếu thì ${Math.ceil(T.boss.hp / R.weak)} phát.`
         ])]),
         section('Rắn hoạt động thế nào', [lines([
           'Bụi rung kèm tiếng xì xì là rắn sắp chui ra. Mũi tên đỏ quanh tâm ngắm chỉ hướng con rắn ngoài tầm nhìn.',

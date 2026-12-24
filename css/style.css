@@ -76,6 +76,7 @@ body.playing #hud { opacity: 1; }
 .tbtn { display: none; position: absolute; pointer-events: auto; border: 2px solid rgba(255, 248, 228, .6); border-radius: 50%; background: rgba(24, 36, 18, .5); color: var(--cream); font-size: 26px; width: 62px; height: 62px; touch-action: none; }
 .touch.playing .tbtn { display: block; }
 #fireBtn { right: calc(26px + var(--sr)); bottom: 96px; width: 96px; height: 96px; font-size: 40px; }
+#jumpBtn { right: calc(43px + var(--sr)); bottom: 204px; }
 #zoomBtn { right: calc(136px + var(--sr)); bottom: 88px; }
 #reloadBtn { right: calc(126px + var(--sr)); bottom: 164px; }
 #fireLeft { left: calc(20px + var(--sl)); bottom: calc(55% + 10px); width: 78px; height: 78px; font-size: 32px; } /* ngay trên vùng kéo để đi */

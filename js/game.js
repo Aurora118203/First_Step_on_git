@@ -4,13 +4,13 @@
   const CG = window.CG, { clamp, lerp, rand, pick } = CG;
   const $ = (id) => document.getElementById(id);
 
-  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, EYE = 1.75, WADE = 0.95;
+  const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, EYE = 1.75, WADE = 0.95, JUMP = 6.2, GRAVITY = 17;
   const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45, SNAKE_FIRST = 5;
   // Số liệu luật chơi, trang hướng dẫn đọc thẳng từ đây.
   const RULES = {
     round: ROUND, comboTime: COMBO_TIME, chainStep: 3, maxMult: 5, far: 28, multi: 25, level: 20,
     addTime: 6, frenzy: 7, slow: 6, bossTime: 10, bossSteal: 8,
-    hp: 5, shield: 2, immune: 6, bossDmg: 2, bossHeal: 2
+    hp: 5, shield: 2, immune: 6, bossDmg: 2, bossHeal: 2, weak: 2, faceRate: 0.1, face: 1.5
   };
 
   const store = {
@@ -37,7 +37,7 @@
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1200);
   camera.rotation.order = 'YXZ';
   const world = CG.createWorld(scene);
-  const player = { x: 0, z: 0, yaw: -0.12, pitch: -0.03 };
+  const player = { x: 0, z: 0, y: 0, yaw: -0.12, pitch: -0.03 };
   const audio = CG.createAudio(player);
   const fx = CG.createEffects(scene, world);
   const weapon = CG.createWeapon(audio);
@@ -56,6 +56,7 @@
   const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
   let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0;
   const fire = { mouse: false, left: false, right: false }; // các nguồn đang giữ cò
+  let vy = 0, jumpT = 0; // tốc độ nhảy; jumpT nhớ cú bấm Space thêm một chút
   let atEdge = false, wadeT = 0, spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
   document.body.classList.toggle('touch', isTouch);
 
@@ -197,6 +198,10 @@
     const spread = lerp(0.02, 0.012, zoom) + (isTouch ? 0.012 : 0), out = [];
     for (const c of list) {
       if (!c.shootable) continue;
+      if (c.mark && c.mark.visible) { // điểm yếu của Gà trùm: phải ngắm trúng vòng, đạn nở được tính rất ít
+        const along = q.copy(c.weakPos).sub(eye).dot(dir), off = Math.sqrt(Math.max(0, q.lengthSq() - along * along));
+        if (along > 0.5 && along < RANGE && off < c.weakR + along * spread * 0.3 && !blocked(c.weakPos)) { out.push({ c, along, weak: true }); continue; }
+      }
       for (const ctr of c.spots || [c.center]) {
         const along = q.copy(ctr).sub(eye).dot(dir);
         if (along < 0.5 || along > RANGE) continue;
@@ -234,9 +239,10 @@
     if (hits.length) {
       game.stats.hits++;
       let kills = 0;
-      for (const h of hits) if (h.c.hit(dir, 1)) { kills++; onKill(h.c, h.along); } else {
-        fx.feathers(h.c.center, [h.c.T.body, h.c.T.wing], 9);
+      for (const h of hits) if (h.c.hit(dir, h.weak ? RULES.weak : 1)) { kills++; onKill(h.c, h.along); } else {
+        fx.feathers(h.weak ? h.c.weakPos : h.c.center, [h.c.T.body, h.weak ? 0xffd23e : h.c.T.wing], h.weak ? 18 : 9);
         audio.bossHit(h.c.pos);
+        if (h.weak) { popup(tmp.copy(h.c.pos).setY(h.c.pos.y + h.c.T.scale * 1.75), `×${RULES.weak}`, 'gold'); audio.weak(); }
         game.chainT = COMBO_TIME;
       }
       if (kills > 1) {
@@ -248,19 +254,20 @@
     } else if (!eggs.length && game.frenzy <= 0) {
       game.chain = 0; // bắn trượt là mất chuỗi
     } else if (eggs.length) flashCross('hit');
-    for (const c of game.chickens) if (c.alive) c.scare();
+    for (const c of game.chickens) if (c.alive) { c.scare(); if (c.mark && c.shootable) c.moveWeak(); }
   }
 
   function onKill(c, d) {
     const S = game.stats, far = d > RULES.far ? Math.round(d - RULES.far) : 0, snake = c.type === 'snake';
     game.chain++; game.chainT = COMBO_TIME;
-    const pts = (c.T.score + far) * mult();
+    const lucky = c.face && c.type !== 'boss'; // con mang mặt bạn bè được nhiều điểm hơn, trừ Gà trùm
+    const pts = Math.round((c.T.score + far) * (lucky ? RULES.face : 1)) * mult();
     game.score += pts;
     if (snake) S.snakes++; else S.kills++;
     S.combo = Math.max(S.combo, game.chain);
     S.far = Math.max(S.far, d);
     fx.feathers(c.center, [c.T.body, c.T.wing, c.T.tail], c.type === 'boss' ? 90 : 20);
-    popup(c.center, '+' + pts + (far >= 10 ? '  bắn xa ' + Math.round(d) + 'm' : ''), c.type === 'gold' || c.type === 'boss' ? 'gold' : far >= 10 ? 'far' : '');
+    popup(c.center, '+' + pts + (lucky ? ` 😀×${RULES.face}` : '') + (far >= 10 ? '  bắn xa ' + Math.round(d) + 'm' : ''), lucky || c.type === 'gold' || c.type === 'boss' ? 'gold' : far >= 10 ? 'far' : '');
     if (snake) audio.snakeDie(c.pos); else audio.squawk(c.pos);
     audio.ding(game.chain);
     if (c.type === 'boss') {
@@ -368,7 +375,7 @@
       if (far.length) {
         nextBoss = game.elapsed + BOSS_EVERY;
         game.spawn('boss', pick(far));
-        toast('⚠ Gà trùm xuất hiện!', 'bad');
+        toast('⚠ Gà trùm! Bắn vào vòng đỏ', 'bad');
       }
     }
   }
@@ -414,7 +421,7 @@
     game.chickens.concat(game.pickups).forEach((o) => { if (!o.removed) o.dispose(); });
     game.chickens = []; game.pickups = [];
   }
-  function toMenu() { clearField(); game.state = 'menu'; Object.assign(player, { x: 0, z: 0, pitch: -0.03 }); refreshMenu(); show('menu'); online.sync(); }
+  function toMenu() { clearField(); game.state = 'menu'; Object.assign(player, { x: 0, z: 0, y: 0, pitch: -0.03 }); refreshMenu(); show('menu'); online.sync(); }
   const LEAD = {
     time: `Có ${ROUND} giây. Bụi cây rung là gà sắp chui ra. Bắn càng xa, càng liên tiếp thì càng nhiều điểm.`,
     snake: `Không tính giờ, chỉ có ${RULES.hp} máu. Nghe xì xì là rắn sắp chui ra: bắn trúng trước khi nó cắn!`
@@ -442,8 +449,8 @@
   function start() {
     clearField();
     Object.assign(game, { hp: RULES.hp, shield: 0, immune: 0, lastEntry: null, state: 'playing', score: 0, time: ROUND, elapsed: 0, level: 1, chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: { shots: 0, hits: 0, kills: 0, snakes: 0, combo: 0, far: 0 } });
-    Object.assign(player, { x: 0, z: 0, yaw: -0.12, pitch: -0.03 });
-    spawnT = 0.3; snakeT = SNAKE_FIRST; snakeSeen = false; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = 0;
+    Object.assign(player, { x: 0, z: 0, y: 0, yaw: -0.12, pitch: -0.03 });
+    spawnT = 0.3; snakeT = SNAKE_FIRST; snakeSeen = false; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = vy = jumpT = 0;
     world.bushes.forEach((b) => { b.busy = false; });
     weapon.reset(); clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
@@ -532,7 +539,7 @@
     keys[e.code] = true;
     if (e.repeat) return;
     if (e.code === 'KeyR') weapon.startReload();
-    if (e.code === 'Space') shoot();
+    if (e.code === 'Space') jump();
     if (e.code === 'KeyP' || e.code === 'Escape') pause();
   });
   window.addEventListener('keyup', (e) => { delete keys[e.code]; });
@@ -592,6 +599,7 @@
   fireButton('fireBtn', 'right', true);
   fireButton('fireLeft', 'left', false);
   press('zoomBtn', () => { zoomOn = !zoomOn; });
+  press('jumpBtn', jump);
   press('reloadBtn', () => weapon.startReload());
   $('exitBtn').addEventListener('click', leaveFull);
 
@@ -610,6 +618,19 @@
   document.querySelectorAll('.quality').forEach((el) => el.addEventListener('change', () => { settings.high = el.checked; resScale = 1; applySettings(); }));
 
   // ---------- Vòng lặp ----------
+  function jump() { jumpT = 0.15; }
+  function moveUp(dt, deep) {
+    jumpT -= dt;
+    if (player.y <= 0 && (jumpT > 0 || keys.Space)) {
+      vy = JUMP * lerp(1, 0.6, deep); jumpT = 0; // dưới nước nhảy thấp hơn
+      if (deep > 0.1) { fx.splash(player.x, player.z); audio.splash(player); } else audio.jump();
+    } else if (player.y <= 0) return;
+    vy -= GRAVITY * dt;
+    player.y += vy * dt;
+    if (player.y > 0) return;
+    player.y = vy = 0;
+    if (deep > 0.1) { fx.ripple(player.x, player.z, 2.4); audio.wade(player); } else audio.land();
+  }
   function movePlayer(dt) {
     let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - touch.my;
     let s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + touch.mx;
@@ -627,7 +648,8 @@
     for (let i = 0; i < 2; i++) { world.pushOut(pos); const ex = pos.x - A.x, ez = pos.z - A.z, e = Math.hypot(ex, ez); if (e > A.r) { pos.x = A.x + ex * A.r / e; pos.z = A.z + ez * A.r / e; } }
     if (world.pushOut({ x: pos.x, z: pos.z })) { vx = vz = 0; } // góc hẹp: đứng yên thay vì rung
     else { player.x = pos.x; player.z = pos.z; }
-    const go = Math.hypot(vx, vz) > 0.6;
+    moveUp(dt, deep);
+    const go = Math.hypot(vx, vz) > 0.6 && player.y <= 0;
     if (deep > 0.1 && go && (wadeT -= dt) <= 0) { wadeT = 0.55; fx.ripple(player.x, player.z, 1.8); audio.wade(player); }
     return go;
   }
@@ -671,7 +693,7 @@
     const fov = lerp(FOV, ZOOM_FOV, zoom);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     // Chỗ nước sâu thì nổi, đầu luôn ở trên mặt nước.
-    camera.position.set(player.x, Math.max(world.heightAt(player.x, player.z), world.WATER_Y - WADE) + EYE + (moving ? Math.sin(weapon.bob) * 0.035 : 0), player.z);
+    camera.position.set(player.x, Math.max(world.heightAt(player.x, player.z), world.WATER_Y - WADE) + EYE + player.y + (moving ? Math.sin(weapon.bob) * 0.035 : 0), player.z);
     const j = shake * shake * 0.03;
     camera.rotation.set(player.pitch + rand(-j, j), player.yaw + rand(-j, j), rand(-j, j) * 0.6);
     camera.updateMatrixWorld();
@@ -711,7 +733,9 @@
     snake.root.position.set(0, 2, -9);
     const face = game.faces.dummy();
     face.position.set(0, 2, -8);
-    props.push(snake.root, face);
+    const mark = CG.makeTarget();
+    mark.position.set(1, 2, -8);
+    props.push(snake.root, face, mark);
     const eggs = Object.keys(CG.PICKUPS).map((k, i) => new CG.Pickup(game, k, { x: i - 1, z: -7 }));
     scene.add(...props);
     const hidden = [], culled = [];

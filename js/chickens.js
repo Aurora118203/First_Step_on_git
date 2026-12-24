@@ -10,7 +10,7 @@
     flyer:   { name: 'Gà rừng', about: 'Bay cắt ngang trời',    score: 30,  scale: 1.25, speed: 9.5, body: 0xd9481f, wing: 0xf2a02c, tail: 0x146152 },
     swimmer: { name: 'Gà phao', about: 'Bơi qua hồ',    score: 25,  scale: 1.3,  speed: 3.0, body: 0xffe066, wing: 0xf7c52f, tail: 0xffd23f },
     gold:    { name: 'Gà vàng', about: 'Hiếm, rất nhanh, luôn rơi trứng thưởng',    score: 100, scale: 1.05, speed: 9.0, body: 0xffc21a, wing: 0xffdf6b, tail: 0xffa200, glow: 0x8a5200 },
-    boss:    { name: 'Gà trùm', about: 'Phải bắn 8 phát, đừng để nó tới gần',    score: 300, scale: 4.2,  speed: 3.1, hp: 8, body: 0x4a2f63, wing: 0x7b3fa0, tail: 0xc2185b }
+    boss:    { name: 'Gà trùm', about: 'Bắn 8 phát, trúng vòng đỏ thì chỉ cần 4. Đừng để nó tới gần',    score: 300, scale: 4.2,  speed: 3.1, hp: 8, body: 0x4a2f63, wing: 0x7b3fa0, tail: 0xc2185b }
   };
   CG.TYPES = TYPES;
 
@@ -91,6 +91,27 @@
 
   CG.makeModel = makeModel;
 
+  // Điểm yếu của Gà trùm theo tọa độ thân gà (trái/phải, cao, trước/sau); n là hướng nhìn thấy được chỗ đó.
+  const WEAK = [
+    { at: [0, 1.17, 0.42], n: [0, 1], head: true }, // đầu
+    { at: [0, 0.68, 0.42], n: [0, 1] },             // ngực
+    { at: [0, 0.32, 0.3], n: [0, 1] },              // bụng
+    { at: [0.36, 0.6, 0], n: [0.94, 0.34] },        // hai cánh
+    { at: [-0.36, 0.6, 0], n: [-0.94, 0.34] },
+    { at: [0, 0.95, -0.55], n: [0, -1] }            // đuôi
+  ];
+  let ringTex = null;
+  CG.makeTarget = function () {
+    if (!ringTex) {
+      const c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = c.height = 128;
+      [[62, '#fff4d0'], [54, '#e8182c'], [36, '#fff4d0'], [22, '#e8182c']].forEach(([r, f]) => { x.fillStyle = f; x.beginPath(); x.arc(64, 64, r, 0, 7); x.fill(); });
+      ringTex = new THREE.CanvasTexture(c);
+      ringTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, fog: false, toneMapped: false, transparent: true }));
+  };
+
   class Chicken {
     constructor(game, type, bush) {
       const T = TYPES[type];
@@ -113,6 +134,13 @@
         this.m.tilt.add(face);
         this.facePos = new THREE.Vector3();
       }
+      if (boss) {
+        this.weak = null; // điểm yếu hiện tại
+        this.weakPos = new THREE.Vector3(); this.weakR = 0;
+        this.mark = CG.makeTarget();
+        this.mark.visible = false;
+        game.scene.add(this.mark);
+      }
 
       if (type === 'swimmer') this.startSwim();
       else {
@@ -127,6 +155,32 @@
     get center() { return this._c = (this._c || new THREE.Vector3()).set(this.pos.x, this.pos.y + 0.66 * this.T.scale, this.pos.z); }
     get spots() { return this.face ? [this.center, this.facePos.set(this.pos.x, this.pos.y + 1.12 * this.T.scale, this.pos.z)] : [this.center]; }
     get radius() { return 0.5 * this.T.scale; }
+
+    // Chỗ này trên thân có quay về phía người chơi và ở trên mặt nước không.
+    weakSeen(w, side) {
+      const p = this.game.player, s = Math.sin(this.heading), c = Math.cos(this.heading), dx = p.x - this.pos.x, dz = p.z - this.pos.z;
+      return ((w.n[0] * c + w.n[1] * s) * dx + (w.n[1] * c - w.n[0] * s) * dz) / (Math.hypot(dx, dz) || 1) > side &&
+        !(w.head && this.face) && this.pos.y + w.at[1] * this.T.scale > this.game.world.WATER_Y + 0.3;
+    }
+    // Đổi điểm yếu sang chỗ khác mà người chơi đang nhìn thấy.
+    moveWeak() {
+      const ok = WEAK.filter((w) => w !== this.weak && this.weakSeen(w, 0));
+      if (ok.length) this.weak = pick(ok);
+      this.placeWeak();
+    }
+    placeWeak() {
+      const w = this.weak, on = !!w && this.shootable && this.root.visible;
+      this.mark.visible = on;
+      if (!on) return;
+      const S = this.root.scale.x, s = Math.sin(this.heading), c = Math.cos(this.heading), cam = this.game.camera.position, v = this.weakPos;
+      v.set(this.pos.x + (w.at[0] * c + w.at[2] * s) * S, this.pos.y + w.at[1] * S, this.pos.z + (w.at[2] * c - w.at[0] * s) * S);
+      const d = v.distanceTo(cam);
+      this.weakR = 0.6 * CG.clamp(d / 28, 1, 1.6); // ở xa thì to hơn một chút để còn thấy
+      // Vẽ gần camera hơn trên cùng đường ngắm để thân gà không che mất, kích thước trên màn hình không đổi.
+      const k = 1 - Math.min(2.4, d * 0.5) / d;
+      this.mark.position.copy(v).sub(cam).multiplyScalar(k).add(cam);
+      this.mark.scale.setScalar(this.weakR * 2 * k * (1 + Math.sin(this.t * 7) * 0.08));
+    }
 
     startSwim() {
       const L = this.game.world.LAKE, a = Math.random() * Math.PI * 2, b = a + Math.PI + rand(-0.7, 0.7), r = L.r - 3.5;
@@ -320,6 +374,7 @@
       if (this.face) this.face.position.set(0, m.head.position.y + 0.14, m.head.position.z);
       if (this.state !== 'dead') m.tilt.rotation.x = headDip * 0.3 + (gait > 5 ? 0.14 : 0);
       this.root.rotation.y = this.heading;
+      if (this.mark) { if (!this.weak || !this.weakSeen(this.weak, -0.5)) this.moveWeak(); else this.placeWeak(); }
     }
 
     // Trả về true nếu gà gục.
@@ -332,6 +387,7 @@
       }
       this.alive = this.shootable = false;
       if (this.bush) this.bush.busy = false;
+      if (this.mark) this.mark.visible = false;
       this.state = 'dead';
       this.deadT = 0;
       this.spin = -rand(9, 14);
@@ -350,6 +406,7 @@
       if (this.bush) this.bush.busy = false;
       this.game.scene.remove(this.root);
       this.m.mat.dispose();
+      if (this.mark) { this.game.scene.remove(this.mark); this.mark.material.dispose(); }
     }
   }
   CG.Chicken = Chicken;

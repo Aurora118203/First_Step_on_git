@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="Săn Gà">
     <meta name="theme-color" content="#3f7d2c">
     <!-- Tăng số v mỗi lần cập nhật để trình duyệt không dùng lại bản cũ -->
-    <link rel="stylesheet" href="css/style.css?v=8">
+    <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
@@ -37,6 +37,7 @@
         </button>
         <button id="fireLeft" class="tbtn" aria-label="Bắn (tay trái)">💥</button>
         <button id="reloadBtn" class="tbtn" aria-label="Nạp đạn">🔄</button>
+        <button id="jumpBtn" class="tbtn" aria-label="Nhảy">⬆️</button>
         <button id="zoomBtn" class="tbtn" aria-label="Ngắm">🔭</button>
         <button id="fireBtn" class="tbtn" aria-label="Bắn">💥</button>
     </div>
@@ -63,11 +64,12 @@
             <li><kbd>Chuột</kbd> nhìn và bắn</li>
             <li><kbd>Chuột phải</kbd> ngắm xa</li>
             <li><kbd>W A S D</kbd> di chuyển</li>
+            <li><kbd>Space</kbd> nhảy</li>
             <li><kbd>R</kbd> nạp đạn</li>
             <li><kbd>Esc</kbd> tạm dừng</li>
             <li><kbd>M</kbd> tắt tiếng</li>
         </ul>
-        <p class="keys mob">Vuốt để nhìn, kéo ở góc trái dưới để đi. Giữ 💥 để bắn, kéo 💥 bên phải để vừa bắn vừa ngắm. 🔭 để ngắm xa.</p>
+        <p class="keys mob">Vuốt để nhìn, kéo ở góc trái dưới để đi. Giữ 💥 để bắn, kéo 💥 bên phải để vừa bắn vừa ngắm. 🔭 để ngắm xa, ⬆️ để nhảy.</p>
         <p id="iosHint" class="keys" hidden>iPhone chưa cho trang web tự mở toàn màn hình. Hãy bấm Chia sẻ → Thêm vào MH chính, rồi mở game từ biểu tượng đó.</p>
         <div class="opts">
             <label>Thời điểm <select class="sky">
@@ -152,7 +154,7 @@
             </div>
             <div id="guide" hidden></div>
             <div id="facesTab" hidden>
-                <p>Thêm ảnh mặt của bạn hoặc bạn bè, gà và rắn sẽ mang gương mặt đó.</p>
+                <p>Thêm ảnh mặt của bạn hoặc bạn bè. Khoảng 10% gà và rắn sẽ mang gương mặt đó, bắn trúng được ×1.5 điểm. Gà trùm luôn mang mặt nhưng điểm như thường.</p>
                 <div id="faceList"></div>
                 <label id="facePick" class="pickbtn">＋ Chọn ảnh<input id="faceFile" type="file" accept="image/*"></label>
                 <div id="faceEdit" hidden>
@@ -188,19 +190,19 @@
     </section>
 
     <script src="lib/three.min.js"></script>
-    <script src="js/util.js?v=8"></script>
-    <script src="js/map.js?v=8"></script>
-    <script src="js/world.js?v=8"></script>
-    <script src="js/chickens.js?v=8"></script>
-    <script src="js/snake.js?v=8"></script>
-    <script src="js/effects.js?v=8"></script>
-    <script src="js/audio.js?v=8"></script>
-    <script src="js/weapon.js?v=8"></script>
-    <script src="js/config.js?v=8"></script>
-    <script src="js/faces.js?v=8"></script>
-    <script src="js/gpu.js?v=8"></script>
-    <script src="js/board.js?v=8"></script>
-    <script src="js/online.js?v=8"></script>
-    <script src="js/game.js?v=8"></script>
+    <script src="js/util.js?v=9"></script>
+    <script src="js/map.js?v=9"></script>
+    <script src="js/world.js?v=9"></script>
+    <script src="js/chickens.js?v=9"></script>
+    <script src="js/snake.js?v=9"></script>
+    <script src="js/effects.js?v=9"></script>
+    <script src="js/audio.js?v=9"></script>
+    <script src="js/weapon.js?v=9"></script>
+    <script src="js/config.js?v=9"></script>
+    <script src="js/faces.js?v=9"></script>
+    <script src="js/gpu.js?v=9"></script>
+    <script src="js/board.js?v=9"></script>
+    <script src="js/online.js?v=9"></script>
+    <script src="js/game.js?v=9"></script>
 </body>
 </html>
