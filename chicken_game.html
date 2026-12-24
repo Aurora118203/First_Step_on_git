@@ -13,17 +13,19 @@
     <meta name="apple-mobile-web-app-title" content="Săn Gà">
     <meta name="theme-color" content="#3f7d2c">
     <!-- Tăng số v mỗi lần cập nhật để trình duyệt không dùng lại bản cũ -->
-    <link rel="stylesheet" href="css/style.css?v=3">
+    <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
 
     <div id="hud">
         <div id="timer" class="chip"><small>Thời gian</small><span id="timeValue">60</span></div>
+        <div id="hp" class="chip" hidden><small>Máu</small><span id="hearts"></span></div>
         <div id="ui" class="chip"><small>Điểm · Cấp <span id="levelValue">1</span></small><span id="scoreValue">0</span></div>
         <div id="bossBar" hidden><b>Gà trùm</b><div><i id="bossFill"></i></div></div>
         <div id="power"></div>
         <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+        <div id="threat" hidden><i></i></div>
         <div id="comboBox"><div id="combo"></div><div hidden><i id="comboBar"></i></div></div>
         <div id="ammo"></div>
         <div id="pops"></div>
@@ -43,8 +45,13 @@
 
     <section id="menu" class="panel">
         <h1>Săn Gà Thảo Nguyên</h1>
-        <p class="lead">Bụi cây rung là gà sắp chui ra. Bắn càng xa, càng liên tiếp thì càng nhiều điểm.</p>
+        <div class="seg" id="modes" role="group" aria-label="Chế độ chơi">
+            <button data-mode="time">⏱️ Tính giờ</button>
+            <button data-mode="snake">🐍 Sinh tồn</button>
+        </div>
+        <p class="lead" id="lead"></p>
         <button id="startBtn" class="main">Bắt đầu</button>
+        <div class="links"><button data-info="board">🏆 Bảng điểm</button><button data-info="guide">📖 Hướng dẫn</button></div>
         <ul class="keys desk">
             <li><kbd>Chuột</kbd> nhìn và bắn</li>
             <li><kbd>Chuột phải</kbd> ngắm xa</li>
@@ -76,7 +83,7 @@
     <section id="pause" class="panel" hidden>
         <h1>Tạm dừng</h1>
         <button id="resumeBtn" class="main">Chơi tiếp</button>
-        <button id="restartBtn" class="sub">Chơi lại từ đầu</button>
+        <div class="links"><button id="restartBtn">Chơi lại từ đầu</button><button class="toMenu">Đổi chế độ</button><button data-info="guide">📖 Hướng dẫn</button></div>
         <div class="opts">
             <label>Thời điểm <select class="sky">
                 <option value="auto">Tự chuyển</option>
@@ -95,11 +102,13 @@
     </section>
 
     <section id="gameOver" class="panel" hidden>
-        <h1>Hết giờ!</h1>
+        <h1 id="overTitle">Hết giờ!</h1>
         <p id="record" hidden>Kỷ lục mới!</p>
         <p class="big"><span id="finalScore">0</span> điểm</p>
+        <label id="rankRow" hidden><span id="rank"></span> <input id="nameInput" type="text" maxlength="14" placeholder="Tên của bạn" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
         <div id="stats"></div>
         <button id="playAgain" class="main">Chơi lại</button>
+        <div class="links"><button data-info="board">🏆 Bảng điểm</button><button class="toMenu">Đổi chế độ</button></div>
         <div class="opts">
             <label>Thời điểm <select class="sky">
                 <option value="auto">Tự chuyển</option>
@@ -110,18 +119,39 @@
         </div>
     </section>
 
+    <section id="info" class="panel" hidden>
+        <div class="seg" id="infoTabs" role="group" aria-label="Mục">
+            <button data-tab="board">🏆 Bảng điểm</button>
+            <button data-tab="guide">📖 Hướng dẫn</button>
+        </div>
+        <div id="infoBody">
+            <div id="boardTab">
+                <div class="seg small" id="boardTabs" role="group" aria-label="Chế độ chơi">
+                    <button data-mode="time">⏱️ Tính giờ</button>
+                    <button data-mode="snake">🐍 Sinh tồn</button>
+                </div>
+                <div id="boardList"></div>
+                <p class="note">Bảng điểm lưu trên máy này, trong trình duyệt này.</p>
+            </div>
+            <div id="guide" hidden></div>
+        </div>
+        <button id="infoClose" class="main">Quay lại</button>
+    </section>
+
     <section id="noWebgl" class="panel" hidden>
         <h1>Không chạy được 3D</h1>
         <p>Trình duyệt chưa bật WebGL. Hãy bật tăng tốc phần cứng hoặc dùng Chrome, Edge hay Firefox bản mới.</p>
     </section>
 
     <script src="lib/three.min.js"></script>
-    <script src="js/util.js?v=3"></script>
-    <script src="js/world.js?v=3"></script>
-    <script src="js/chickens.js?v=3"></script>
-    <script src="js/effects.js?v=3"></script>
-    <script src="js/audio.js?v=3"></script>
-    <script src="js/weapon.js?v=3"></script>
-    <script src="js/game.js?v=3"></script>
+    <script src="js/util.js?v=4"></script>
+    <script src="js/world.js?v=4"></script>
+    <script src="js/chickens.js?v=4"></script>
+    <script src="js/snake.js?v=4"></script>
+    <script src="js/effects.js?v=4"></script>
+    <script src="js/audio.js?v=4"></script>
+    <script src="js/weapon.js?v=4"></script>
+    <script src="js/board.js?v=4"></script>
+    <script src="js/game.js?v=4"></script>
 </body>
 </html>

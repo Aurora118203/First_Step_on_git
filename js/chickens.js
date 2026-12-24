@@ -5,12 +5,12 @@
   const { part, merge, rand, pick } = CG;
 
   const TYPES = {
-    white:   { name: 'Gà ta',      score: 10,  scale: 1.3,  speed: 3.4, body: 0xfff6e3, wing: 0xf0dcb8, tail: 0xf4e6cc },
-    brown:   { name: 'Gà chạy bộ', score: 20,  scale: 1.2,  speed: 7.0, body: 0xb56a35, wing: 0x8a4a22, tail: 0x3b2a22 },
-    flyer:   { name: 'Gà rừng',    score: 30,  scale: 1.25, speed: 9.5, body: 0xd9481f, wing: 0xf2a02c, tail: 0x146152 },
-    swimmer: { name: 'Gà phao',    score: 25,  scale: 1.3,  speed: 3.0, body: 0xffe066, wing: 0xf7c52f, tail: 0xffd23f },
-    gold:    { name: 'Gà vàng',    score: 100, scale: 1.05, speed: 9.0, body: 0xffc21a, wing: 0xffdf6b, tail: 0xffa200, glow: 0x8a5200 },
-    boss:    { name: 'Gà trùm',    score: 300, scale: 4.2,  speed: 3.1, hp: 8, body: 0x4a2f63, wing: 0x7b3fa0, tail: 0xc2185b }
+    white:   { name: 'Gà ta', about: 'Đi thong thả, hay dừng mổ thóc',      score: 10,  scale: 1.3,  speed: 3.4, body: 0xfff6e3, wing: 0xf0dcb8, tail: 0xf4e6cc },
+    brown:   { name: 'Gà chạy bộ', about: 'Chạy rất nhanh từ bụi này sang bụi khác', score: 20,  scale: 1.2,  speed: 7.0, body: 0xb56a35, wing: 0x8a4a22, tail: 0x3b2a22 },
+    flyer:   { name: 'Gà rừng', about: 'Bay cắt ngang trời',    score: 30,  scale: 1.25, speed: 9.5, body: 0xd9481f, wing: 0xf2a02c, tail: 0x146152 },
+    swimmer: { name: 'Gà phao', about: 'Bơi qua hồ',    score: 25,  scale: 1.3,  speed: 3.0, body: 0xffe066, wing: 0xf7c52f, tail: 0xffd23f },
+    gold:    { name: 'Gà vàng', about: 'Hiếm, rất nhanh, luôn rơi trứng thưởng',    score: 100, scale: 1.05, speed: 9.0, body: 0xffc21a, wing: 0xffdf6b, tail: 0xffa200, glow: 0x8a5200 },
+    boss:    { name: 'Gà trùm', about: 'Phải bắn 8 phát, đừng để nó tới gần',    score: 300, scale: 4.2,  speed: 3.1, hp: 8, body: 0x4a2f63, wing: 0x7b3fa0, tail: 0xc2185b }
   };
   CG.TYPES = TYPES;
 
@@ -349,7 +349,11 @@
   const PICKUPS = {
     time:   { icon: '⏱️', color: 0x64d2ff, text: '+6 giây' },
     frenzy: { icon: '🔥', color: 0xff7043, text: 'Đạn vô hạn!' },
-    slow:   { icon: '🐌', color: 0xb388ff, text: 'Gà chậm lại!' }
+    slow:   { icon: '🐌', color: 0xb388ff, text: 'Gà chậm lại!' },
+    // Chỉ có ở chế độ Sinh tồn
+    heart:  { icon: '❤️', color: 0xff4d6d, text: '+1 máu' },
+    shield: { icon: '🛡️', color: 0x4da3ff, text: 'Khiên: đỡ 1 lần cắn' },
+    immune: { icon: '✨', color: 0xffe066, text: 'Miễn thương!' }
   };
   CG.PICKUPS = PICKUPS;
   const icons = {};

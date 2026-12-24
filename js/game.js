@@ -5,7 +5,13 @@
   const $ = (id) => document.getElementById(id);
 
   const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, ROAM = 20, EYE = 1.75;
-  const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45;
+  const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45, SNAKE_FIRST = 5;
+  // Số liệu luật chơi, trang hướng dẫn đọc thẳng từ đây.
+  const RULES = {
+    round: ROUND, comboTime: COMBO_TIME, chainStep: 3, maxMult: 5, far: 28, multi: 25, level: 20,
+    addTime: 6, frenzy: 7, slow: 6, bossTime: 10, bossSteal: 8,
+    hp: 5, shield: 2, immune: 6, bossDmg: 2, bossHeal: 2
+  };
 
   const store = {
     get(k, d) { try { const v = localStorage.getItem('sanga.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -37,17 +43,19 @@
   const weapon = CG.createWeapon(audio);
 
   const isTouch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-  const settings = Object.assign({ sens: 1, high: !isTouch, muted: false, sky: 'auto', leftFire: 'always' }, store.get('settings', {}));
+  const settings = Object.assign({ sens: 1, high: !isTouch, muted: false, sky: 'auto', leftFire: 'always', mode: 'time' }, store.get('settings', {}));
+  const board = CG.createBoard(store);
   const game = (CG.game = {
+    rules: RULES, mode: settings.mode === 'snake' ? 'snake' : 'time', hp: RULES.hp, shield: 0, immune: 0, lastEntry: null,
     scene, camera, world, player, audio, fx, weapon, settings,
     state: 'menu', level: 1, chickens: [], pickups: [], score: 0, time: ROUND, elapsed: 0,
-    chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: null, best: store.get('best', 0)
+    chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: null
   });
 
   const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
   let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0;
   const fire = { mouse: false, left: false, right: false }; // các nguồn đang giữ cò
-  let spawnT = 0, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
+  let spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
   document.body.classList.toggle('touch', isTouch);
 
   // ---------- Kích thước và chất lượng ----------
@@ -89,10 +97,13 @@
   for (let i = 0; i < weapon.MAX; i++) hud.ammo.appendChild(document.createElement('i'));
   const cache = {};
   const put = (k, v, fn) => { if (cache[k] !== v) { cache[k] = v; fn(v); } };
-  const mult = () => Math.min(5, 1 + Math.floor(game.chain / 3));
+  const mult = () => Math.min(RULES.maxMult, 1 + Math.floor(game.chain / RULES.chainStep));
+  const survival = () => game.mode === 'snake';
+  for (let i = 0; i < RULES.hp; i++) { const h = document.createElement('i'); h.textContent = '❤️'; $('hearts').appendChild(h); }
 
   function drawHud() {
     put('score', game.score, (v) => { hud.score.textContent = v; });
+    put('mode', game.mode, () => { hud.timer.hidden = survival(); $('hp').hidden = !survival(); });
     put('time', Math.max(0, Math.ceil(game.time)), (v) => { hud.time.textContent = v; hud.timer.classList.toggle('low', v <= 10); });
     put('level', game.level, (v) => { hud.level.textContent = v; });
     put('ammo', (game.frenzy > 0 ? 'f' : '') + weapon.ammo, () => {
@@ -105,9 +116,29 @@
     const p = [];
     if (game.frenzy > 0) p.push('🔥 ' + Math.ceil(game.frenzy) + 's');
     if (game.slow > 0) p.push('🐌 ' + Math.ceil(game.slow) + 's');
+    if (survival()) {
+      if (game.shield > 0) p.push('🛡️ ×' + game.shield);
+      if (game.immune > 0) p.push('✨ ' + Math.ceil(game.immune) + 's');
+      put('hp', game.hp, (v) => { [...$('hearts').children].forEach((e, i) => e.classList.toggle('lost', i >= v)); $('hp').classList.toggle('low', v <= 1); });
+      put('guard', game.immune > 0 ? 'immune' : game.shield > 0 ? 'shield' : '', (v) => { $('hp').classList.toggle('immune', v === 'immune'); $('hp').classList.toggle('shield', v === 'shield'); });
+    }
+    drawThreat();
     put('power', p.join('   '), (v) => { hud.power.textContent = v; });
     const b = game.chickens.find((c) => c.type === 'boss' && c.shootable);
     put('boss', b ? b.hp : -1, (v) => { hud.boss.hidden = v < 0; if (b) hud.bossFill.style.width = v / b.maxHp * 100 + '%'; });
+  }
+
+  // Mũi tên đỏ chỉ hướng con rắn gần nhất đang ở ngoài tầm nhìn.
+  function drawThreat() {
+    let near = null, nd = 1e9;
+    for (const c of game.chickens) if (c.type === 'snake' && c.alive) { const d = c.dist(); if (d < nd) { nd = d; near = c; } }
+    let a = null;
+    if (near) {
+      const r = CG.wrapAngle(Math.atan2(-(near.pos.x - player.x), -(near.pos.z - player.z)) - player.yaw);
+      if (Math.abs(r) > Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) * 0.92) a = Math.round(-r * 57.3);
+    }
+    put('threatOn', a !== null, (v) => { $('threat').hidden = !v; });
+    if (a !== null) put('threat', a, (v) => { $('threat').style.transform = `rotate(${v}deg)`; });
   }
 
   let toastT = 0;
@@ -164,10 +195,12 @@
     const spread = lerp(0.02, 0.012, zoom) + (isTouch ? 0.012 : 0), out = [];
     for (const c of list) {
       if (!c.shootable) continue;
-      const ctr = c.center, along = q.copy(ctr).sub(eye).dot(dir);
-      if (along < 0.5 || along > RANGE) continue;
-      const off = Math.sqrt(Math.max(0, q.lengthSq() - along * along));
-      if (off < c.radius + along * spread && !blocked(ctr)) out.push({ c, along });
+      for (const ctr of c.spots || [c.center]) {
+        const along = q.copy(ctr).sub(eye).dot(dir);
+        if (along < 0.5 || along > RANGE) continue;
+        const off = Math.sqrt(Math.max(0, q.lengthSq() - along * along));
+        if (off < c.radius + along * spread && !blocked(ctr)) { out.push({ c, along }); break; }
+      }
     }
     return out.sort((a, b) => a.along - b.along);
   }
@@ -205,9 +238,9 @@
         game.chainT = COMBO_TIME;
       }
       if (kills > 1) {
-        const bonus = 25 * (kills - 1) * mult();
+        const bonus = RULES.multi * (kills - 1) * mult();
         game.score += bonus;
-        toast(`1 phát ${kills} gà! +${bonus}`, 'gold');
+        toast(`1 phát ${kills} con! +${bonus}`, 'gold');
       }
       flashCross(kills ? 'kill' : 'hit');
     } else if (!eggs.length && game.frenzy <= 0) {
@@ -217,42 +250,72 @@
   }
 
   function onKill(c, d) {
-    const S = game.stats, far = d > 28 ? Math.round(d - 28) : 0;
+    const S = game.stats, far = d > RULES.far ? Math.round(d - RULES.far) : 0, snake = c.type === 'snake';
     game.chain++; game.chainT = COMBO_TIME;
     const pts = (c.T.score + far) * mult();
     game.score += pts;
-    S.kills++;
+    if (snake) S.snakes++; else S.kills++;
     S.combo = Math.max(S.combo, game.chain);
     S.far = Math.max(S.far, d);
     fx.feathers(c.center, [c.T.body, c.T.wing, c.T.tail], c.type === 'boss' ? 90 : 20);
     popup(c.center, '+' + pts + (far >= 10 ? '  bắn xa ' + Math.round(d) + 'm' : ''), c.type === 'gold' || c.type === 'boss' ? 'gold' : far >= 10 ? 'far' : '');
-    audio.squawk(c.pos);
+    if (snake) audio.snakeDie(c.pos); else audio.squawk(c.pos);
     audio.ding(game.chain);
-    if (c.type === 'boss') { game.time += 10; toast('Hạ Gà trùm! +10 giây', 'gold'); audio.power(); }
-    else if (Math.random() < (c.type === 'gold' ? 1 : 0.13) && game.pickups.length < 2) {
-      const kind = Math.random() < Math.max(0.25, 0.6 - game.level * 0.05) ? 'time' : pick(['frenzy', 'slow']);
-      game.pickups.push(new CG.Pickup(game, kind, c.pos));
+    if (c.type === 'boss') {
+      if (survival()) { heal(RULES.bossHeal); toast(`Hạ Gà trùm! +${RULES.bossHeal} máu`, 'gold'); }
+      else { game.time += RULES.bossTime; toast(`Hạ Gà trùm! +${RULES.bossTime} giây`, 'gold'); }
+      audio.power();
+    } else if (Math.random() < (c.type === 'gold' ? 1 : survival() ? (game.hp < RULES.hp || game.shield < RULES.shield ? 0.13 : 0.04) : 0.13) && game.pickups.length < 2) {
+      game.pickups.push(new CG.Pickup(game, choosePickup(), c.pos));
     }
   }
+  function choosePickup() {
+    if (!survival()) return Math.random() < Math.max(0.25, 0.6 - game.level * 0.05) ? 'time' : pick(['frenzy', 'slow']);
+    const bag = ['immune'];
+    if (game.hp < RULES.hp) bag.push('heart', 'heart', 'heart');
+    if (game.shield < RULES.shield) bag.push('shield', 'shield');
+    return pick(bag);
+  }
+  function heal(n) { game.hp = Math.min(RULES.hp, game.hp + n); }
   function collect(p) {
-    if (p.kind === 'time') game.time += 6;
-    else if (p.kind === 'frenzy') { game.frenzy = 7; weapon.reset(); }
-    else game.slow = 6;
+    if (p.kind === 'time') game.time += RULES.addTime;
+    else if (p.kind === 'frenzy') { game.frenzy = RULES.frenzy; weapon.reset(); }
+    else if (p.kind === 'slow') game.slow = RULES.slow;
+    else if (p.kind === 'heart') heal(1);
+    else if (p.kind === 'shield') game.shield = Math.min(RULES.shield, game.shield + 1);
+    else game.immune = RULES.immune;
     fx.feathers(p.center, [p.P.color, 0xffffff], 16);
     toast(p.P.text, 'gold');
     audio.power();
     p.dispose();
   }
 
-  // Trùm: rung đất khi bước, tới nơi thì cướp thời gian.
+  // Trùm: rung đất khi bước, tới nơi thì cướp thời gian (Sinh tồn: mất máu).
   game.bossStep = (c, d) => { audio.stomp(c.pos); shake = Math.max(shake, clamp(0.55 - d * 0.012, 0, 0.45)); fx.dust(c.pos, 5); };
-  game.bossReached = (c) => {
-    game.time -= 8; game.chain = 0; shake = 1.2;
+  function ouch() {
+    game.chain = 0; shake = 1.2;
     $('hurt').classList.remove('on'); void $('hurt').offsetWidth; $('hurt').classList.add('on');
-    toast('Gà trùm cướp 8 giây!', 'bad');
     audio.hurt();
+  }
+  function damage(n, text) {
+    if (game.immune > 0) { toast('Miễn thương!', 'gold'); audio.block(); return; }
+    if (game.shield > 0) { game.shield--; toast('Khiên đỡ được!', 'gold'); audio.block(); shake = Math.max(shake, 0.6); return; }
+    game.hp = Math.max(0, game.hp - n);
+    toast(`${text} -${n} máu`, 'bad');
+    ouch();
+  }
+  game.bossReached = (c) => {
+    if (survival()) damage(RULES.bossDmg, 'Gà trùm mổ!');
+    else { game.time -= RULES.bossSteal; toast(`Gà trùm cướp ${RULES.bossSteal} giây!`, 'bad'); ouch(); }
     fx.feathers(c.center, [c.T.body, c.T.wing], 50);
     c.dispose();
+  };
+  game.snakeBite = (c) => { damage(1, 'Rắn cắn!'); fx.dust(c.pos, 8); };
+  game.snakeSpeed = () => Math.min(18, 4.6 + game.elapsed * 0.05);
+  game.snakeHiss = (c) => {
+    audio.hiss(c.pos, 1.2);
+    popup(end.set(c.pos.x, c.pos.y + 2, c.pos.z), 'xì xì…', 'hiss');
+    if (!snakeSeen) { snakeSeen = true; toast('Rắn! Bắn trước khi nó cắn', 'bad'); }
   };
 
   // ---------- Sinh gà ----------
@@ -274,8 +337,20 @@
     game.chickens.push(c);
     return c;
   };
+  function snakeSpawner(dt) {
+    if ((snakeT -= dt) > 0) return;
+    const out = game.chickens.filter((c) => c.type === 'snake' && c.alive).length;
+    if (out >= Math.min(8, 1 + Math.floor(game.elapsed / 30))) return;
+    const near = world.bushes.filter((b) => { const d = Math.hypot(b.x - player.x, b.z - player.z); return !b.busy && d > 15 && d < 42; });
+    const seen = near.filter((b) => Math.abs(CG.wrapAngle(Math.atan2(-(b.x - player.x), -(b.z - player.z)) - player.yaw)) < 0.8);
+    const list = seen.length && Math.random() < 0.75 ? seen : near;
+    if (!list.length) return;
+    game.chickens.push(new CG.Snake(game, pick(list)));
+    snakeT = Math.max(0.6, 5.4 / (1 + game.elapsed / 65)) * rand(0.8, 1.25);
+  }
   function spawner(dt) {
-    const alive = game.chickens.filter((c) => c.alive).length, cap = Math.min(14, 5 + game.level);
+    if (survival()) snakeSpawner(dt);
+    const alive = game.chickens.filter((c) => c.alive && c.type !== 'snake').length, cap = survival() ? Math.min(8, 4 + game.level) : Math.min(14, 5 + game.level);
     spawnT -= dt;
     if (spawnT <= 0 && alive < cap) {
       const type = chooseType();
@@ -295,7 +370,7 @@
   }
 
   // ---------- Trạng thái ----------
-  function show(id) { ['menu', 'pause', 'gameOver'].forEach((k) => { $(k).hidden = k !== id; }); document.body.classList.toggle('playing', !id); }
+  function show(id) { ['menu', 'pause', 'gameOver', 'info'].forEach((k) => { $(k).hidden = k !== id; }); document.body.classList.toggle('playing', !id); }
   function lock() {
     if (isTouch || !canvas.requestPointerLock) return;
     try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => { /* vẫn chơi được bằng chuột thường */ }); } catch (e) { /* như trên */ }
@@ -326,11 +401,26 @@
 
   function clearInput() { for (const k in keys) delete keys[k]; zoomOn = fire.mouse = fire.left = fire.right = false; touch.move = touch.look = null; touch.mx = touch.my = 0; }
 
-  function start() {
+  function clearField() {
     game.chickens.concat(game.pickups).forEach((o) => { if (!o.removed) o.dispose(); });
-    Object.assign(game, { state: 'playing', chickens: [], pickups: [], score: 0, time: ROUND, elapsed: 0, level: 1, chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: { shots: 0, hits: 0, kills: 0, combo: 0, far: 0 } });
+    game.chickens = []; game.pickups = [];
+  }
+  function toMenu() { clearField(); game.state = 'menu'; Object.assign(player, { x: 0, z: 0, pitch: -0.03 }); refreshMenu(); show('menu'); }
+  const LEAD = {
+    time: `Có ${ROUND} giây. Bụi cây rung là gà sắp chui ra. Bắn càng xa, càng liên tiếp thì càng nhiều điểm.`,
+    snake: `Không tính giờ, chỉ có ${RULES.hp} máu. Nghe xì xì là rắn sắp chui ra: bắn trúng trước khi nó cắn!`
+  };
+  function refreshMenu() {
+    document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === game.mode));
+    $('lead').textContent = LEAD[game.mode];
+    document.querySelectorAll('.best').forEach((e) => { e.textContent = board.best(game.mode); });
+  }
+
+  function start() {
+    clearField();
+    Object.assign(game, { hp: RULES.hp, shield: 0, immune: 0, lastEntry: null, state: 'playing', score: 0, time: ROUND, elapsed: 0, level: 1, chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: { shots: 0, hits: 0, kills: 0, snakes: 0, combo: 0, far: 0 } });
     Object.assign(player, { x: 0, z: 0, yaw: -0.12, pitch: -0.03 });
-    spawnT = 0.3; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = 0;
+    spawnT = 0.3; snakeT = SNAKE_FIRST; snakeSeen = false; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = 0;
     world.bushes.forEach((b) => { b.busy = false; });
     weapon.reset(); clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
@@ -349,22 +439,30 @@
   function finish() {
     game.state = 'over'; game.time = 0;
     clearInput();
-    const S = game.stats, record = game.score > game.best;
-    if (record) { game.best = game.score; store.set('best', game.best); }
+    const S = game.stats, record = game.score > board.best(game.mode);
+    const entry = { n: store.get('name', '') || 'Bạn', s: game.score, k: S.kills, t: Math.round(game.elapsed), d: Date.now() };
+    const rank = board.add(game.mode, entry);
+    game.lastEntry = rank ? entry : null;
+    $('overTitle').textContent = survival() ? 'Hết máu!' : 'Hết giờ!';
     $('finalScore').textContent = game.score;
     $('record').hidden = !record;
-    $('stats').innerHTML = [['Kỷ lục', game.best], ['Gà hạ được', S.kills], ['Độ chính xác', (S.shots ? Math.round(S.hits / S.shots * 100) : 0) + '%'], ['Chuỗi dài nhất', S.combo], ['Phát xa nhất', Math.round(S.far) + ' m']]
-      .map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
-    document.querySelectorAll('.best').forEach((e) => { e.textContent = game.best; });
+    $('rankRow').hidden = !rank;
+    $('rank').textContent = 'Hạng ' + rank + ' trong bảng điểm:';
+    $('nameInput').value = store.get('name', '');
+    const rows = [['Kỷ lục', board.best(game.mode)], ['Gà hạ được', S.kills], ['Độ chính xác', (S.shots ? Math.round(S.hits / S.shots * 100) : 0) + '%'], ['Chuỗi dài nhất', S.combo], ['Phát xa nhất', Math.round(S.far) + ' m']];
+    if (survival()) rows.splice(1, 0, ['Sống sót', CG.clock(game.elapsed)], ['Rắn hạ được', S.snakes]);
+    $('stats').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
+    refreshMenu();
     audio.end();
     if (document.pointerLockElement) document.exitPointerLock();
     show('gameOver');
     drawHud();
-    // Chặn cú bấm bắn cuối cùng lỡ trúng nút "Chơi lại".
-    $('playAgain').disabled = true;
-    setTimeout(() => { $('playAgain').disabled = false; }, 700);
+    // Chặn cú bấm bắn cuối cùng lỡ trúng nút trên bảng kết quả.
+    const btns = document.querySelectorAll('#gameOver button, #gameOver input');
+    btns.forEach((b) => { b.disabled = true; });
+    setTimeout(() => btns.forEach((b) => { b.disabled = false; }), 700);
   }
-  Object.assign(game, { start, pause, resume, shoot, finish });
+  Object.assign(game, { start, pause, resume, shoot, finish, show, toMenu, damage, collect });
 
   // ---------- Điều khiển ----------
   function look(dx, dy, k) {
@@ -384,10 +482,13 @@
   window.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('pointerlockchange', () => {
     const on = document.pointerLockElement === canvas;
+    if (on && game.state !== 'playing') { document.exitPointerLock(); return; } // ván đã xong trước khi khóa được chuột
     if (!on && wasLocked) pause();
     wasLocked = on;
   });
   window.addEventListener('keydown', (e) => {
+    if (e.target.id === 'nameInput') { if (e.code === 'Enter') e.target.blur(); return; } // đang gõ tên
+    if (info.open) { if (e.code === 'Escape') info.close(); if (e.code !== 'KeyM') return; }
     if (e.code === 'KeyM' && !e.repeat) { settings.muted = !settings.muted; applySettings(); return; }
     if (game.state === 'paused' && e.code === 'KeyP' && !e.repeat) { resume(); return; }
     if (game.state !== 'playing') return;
@@ -460,6 +561,9 @@
 
   document.querySelectorAll('.sky').forEach((el) => el.addEventListener('change', () => { settings.sky = el.value; applySettings(); applySky(); }));
   document.querySelectorAll('.leftfire').forEach((el) => el.addEventListener('change', () => { settings.leftFire = el.value; applySettings(); }));
+  document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { game.mode = settings.mode = b.dataset.mode; applySettings(); refreshMenu(); }));
+  document.querySelectorAll('.toMenu').forEach((b) => b.addEventListener('click', toMenu));
+  $('nameInput').addEventListener('input', () => { if (game.lastEntry) board.rename(game.lastEntry, $('nameInput').value); });
   $('startBtn').addEventListener('click', start);
   $('playAgain').addEventListener('click', start);
   $('restartBtn').addEventListener('click', start);
@@ -492,8 +596,9 @@
     let moving = false;
     if (game.state === 'playing') {
       game.elapsed += dt;
-      game.time -= dt;
-      const L = 1 + Math.floor(game.elapsed / 20);
+      if (!survival()) game.time -= dt;
+      game.immune = Math.max(0, game.immune - dt);
+      const L = 1 + Math.floor(game.elapsed / RULES.level);
       if (L > game.level) { game.level = L; if (!game.chickens.some((c) => c.type === 'boss' && c.alive)) toast('Cấp ' + L); }
       const s = Math.ceil(game.time);
       if (s <= 5 && s > 0 && s !== lastTick) audio.tick();
@@ -532,7 +637,7 @@
     hud.cross.style.setProperty('--gap', 9 + weapon.kick * 12 + (moving ? 4 : 0) - zoom * 4 + 'px');
     if (game.state === 'playing') {
       drawHud();
-      if (game.time <= 0) finish();
+      if (survival() ? game.hp <= 0 : game.time <= 0) finish();
     }
   }
   game.tick = tick;
@@ -561,6 +666,9 @@
       m.root.position.set(i - 2, 2, -8);
       return m.root;
     });
+    const snake = CG.makeSnake();
+    snake.root.position.set(0, 2, -9);
+    props.push(snake.root);
     const eggs = Object.keys(CG.PICKUPS).map((k, i) => new CG.Pickup(game, k, { x: i - 1, z: -7 }));
     scene.add(...props);
     const hidden = [], culled = [];
@@ -579,18 +687,47 @@
     eggs.forEach((e) => e.dispose());
   }
 
+  // Chụp ảnh nhỏ của từng con vật cho trang hướng dẫn, mượn một góc của khung hình chính.
+  let studio = null;
+  function thumb(type) {
+    if (!studio) {
+      studio = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 1, 0.1, 30) };
+      const key = new THREE.DirectionalLight(0xffffff, 2.6);
+      key.position.set(3, 5, 4);
+      studio.scene.add(key, new THREE.HemisphereLight(0xffffff, 0xb8a878, 2.4));
+    }
+    const snake = type === 'snake', m = snake ? CG.makeSnake() : CG.makeModel(type), px = 88;
+    if (snake) CG.poseSnake(m); else m.root.scale.setScalar(1);
+    m.root.rotation.y = 0.75;
+    studio.scene.add(m.root);
+    studio.cam.position.set(0, 1.1, snake ? 4.6 : 3.4);
+    studio.cam.lookAt(0, snake ? 0.55 : 0.66, 0);
+    const pic = document.createElement('canvas'), n = Math.floor(px * renderer.getPixelRatio()), old = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+    pic.width = pic.height = 176;
+    renderer.setViewport(0, 0, px, px);
+    renderer.setClearColor(0xdfe9c4, 1);
+    renderer.clear();
+    renderer.render(studio.scene, studio.cam);
+    pic.getContext('2d').drawImage(canvas, 0, canvas.height - n, n, n, 0, 0, 176, 176);
+    renderer.setClearColor(old, alpha);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    studio.scene.remove(m.root);
+    return pic;
+  }
+  const info = CG.createInfo(game, board, thumb);
+
   // Vẽ trước chữ và bóng đổ của HUD (gần như trong suốt, sau menu) vì lần vẽ đầu của trình duyệt khá chậm.
   function primeHud() {
-    const box = hud.comboBar.parentNode, pops = ['', 'far', 'gold'].map((c) => {
+    const box = hud.comboBar.parentNode, pops = ['', 'far', 'gold', 'hiss'].map((c) => {
       const e = document.createElement('div');
-      e.className = 'pop ' + c; e.textContent = '+0123456789 bắn xa m';
+      e.className = 'pop ' + c; e.textContent = '+0123456789 bắn xa m xì…';
       e.style.cssText = 'left:50%;top:50%;animation-duration:9s';
       $('pops').appendChild(e);
       return e;
     });
     drawHud();
     hud.combo.textContent = '2 liên tiếp  ×1'; box.hidden = hud.boss.hidden = false;
-    hud.power.textContent = '🔥 7s   🐌 6s';
+    hud.power.textContent = '🔥 7s   🐌 6s 🛡️ × ✨';
     toast('Để ý bụi cây rung!'); hud.cross.classList.add('kill'); $('hurt').classList.add('on'); hud.timer.classList.add('low');
     hud.ammo.lastChild.classList.add('used');
     document.body.classList.add('prime');
@@ -617,7 +754,7 @@
     render();
   }
 
-  document.querySelectorAll('.best').forEach((e) => { e.textContent = game.best; });
+  refreshMenu();
   applySettings();
   show('menu');
   warmUp();
