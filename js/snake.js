@@ -57,7 +57,7 @@
     constructor(game, bush) {
       this.game = game; this.bush = bush; this.type = 'snake'; this.T = CG.SNAKE;
       this.hp = this.maxHp = 1; this.radius = 0.62;
-      this.speed = game.snakeSpeed() * rand(0.92, 1.08);
+      this.speed = game.snakeSpeed();
       this.m = makeSnake();
       this.pos = this.m.head.position;
       this.center = this.pos;

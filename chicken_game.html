@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-title" content="Săn Gà">
     <meta name="theme-color" content="#3f7d2c">
     <!-- Tăng số v mỗi lần cập nhật để trình duyệt không dùng lại bản cũ -->
-    <link rel="stylesheet" href="css/style.css?v=10">
+    <link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body>
     <canvas id="gameCanvas"></canvas>
@@ -114,6 +114,7 @@
         <div class="head">
         <h1 id="overTitle">Hết giờ!</h1>
         <p id="record" hidden>Kỷ lục mới!</p>
+        <p id="voided" hidden>Ván này có dấu hiệu bị can thiệp nên không được tính vào bảng xếp hạng.</p>
         <p class="big"><span id="finalScore">0</span> điểm</p>
         </div>
         <aside class="rank" aria-label="Bảng xếp hạng"><h2>🏆 Bảng xếp hạng <small class="rankMode"></small></h2><div class="rankList"></div></aside>
@@ -154,7 +155,7 @@
             </div>
             <div id="guide" hidden></div>
             <div id="facesTab" hidden>
-                <p>Thêm ảnh mặt của bạn hoặc bạn bè. Khoảng 10% gà và rắn sẽ mang gương mặt đó, bắn trúng được ×1.5 điểm. Gà trùm luôn mang mặt nhưng điểm như thường.</p>
+                <p>Khoảng 10% gà và rắn mang một gương mặt dưới đây, bắn trúng được ×1.5 điểm. Gà trùm luôn mang mặt nhưng điểm như thường. Có sẵn vài ảnh, bạn xóa được và thêm được ảnh của mình hoặc bạn bè.</p>
                 <div id="faceList"></div>
                 <label id="facePick" class="pickbtn">＋ Chọn ảnh<input id="faceFile" type="file" accept="image/*"></label>
                 <div id="faceEdit" hidden>
@@ -169,10 +170,12 @@
                 </div>
                 <p id="faceMsg" role="status"></p>
                 <button id="faceClear" hidden>Xóa hết ảnh</button>
+                <button id="faceRestore" hidden>Khôi phục ảnh mặc định</button>
                 <h2>Quy định và miễn trừ trách nhiệm</h2>
                 <ul>
                     <li>Đây là trò chơi cá nhân, phi thương mại, làm ra để bạn bè chơi vui với nhau.</li>
-                    <li>Ảnh chỉ nằm trong trình duyệt của máy này. Game không gửi ảnh đi đâu, tác giả và người chơi khác không nhận được và không xem được.</li>
+                    <li>Ảnh mặc định (mèo và nhân vật hoạt hình) có sẵn trong game, ai chơi cũng thấy.</li>
+                    <li>Ảnh bạn tự thêm chỉ nằm trong trình duyệt của máy này. Game không gửi ảnh đi đâu, tác giả và người chơi khác không nhận được và không xem được.</li>
                     <li>Chỉ dùng ảnh của chính bạn hoặc của người đã đồng ý. Với người dưới 18 tuổi, phải có thêm sự đồng ý của cha mẹ hoặc người giám hộ.</li>
                     <li>Không dùng ảnh khỏa thân, bạo lực, thù ghét, và không dùng để bôi nhọ, bắt nạt hay quấy rối bất kỳ ai.</li>
                     <li>Người thêm ảnh tự chịu trách nhiệm về ảnh, kể cả khi chụp hoặc quay màn hình rồi chia sẻ. Tác giả không kiểm duyệt được và không chịu trách nhiệm về ảnh do người chơi tự thêm.</li>
@@ -190,19 +193,21 @@
     </section>
 
     <script src="lib/three.min.js"></script>
-    <script src="js/util.js?v=10"></script>
-    <script src="js/map.js?v=10"></script>
-    <script src="js/world.js?v=10"></script>
-    <script src="js/chickens.js?v=10"></script>
-    <script src="js/snake.js?v=10"></script>
-    <script src="js/effects.js?v=10"></script>
-    <script src="js/audio.js?v=10"></script>
-    <script src="js/weapon.js?v=10"></script>
-    <script src="js/config.js?v=10"></script>
-    <script src="js/faces.js?v=10"></script>
-    <script src="js/gpu.js?v=10"></script>
-    <script src="js/board.js?v=10"></script>
-    <script src="js/online.js?v=10"></script>
-    <script src="js/game.js?v=10"></script>
+    <script src="js/util.js?v=11"></script>
+    <script src="js/map.js?v=11"></script>
+    <script src="js/world.js?v=11"></script>
+    <script src="js/chickens.js?v=11"></script>
+    <script src="js/snake.js?v=11"></script>
+    <script src="js/effects.js?v=11"></script>
+    <script src="js/audio.js?v=11"></script>
+    <script src="js/weapon.js?v=11"></script>
+    <script src="js/config.js?v=11"></script>
+    <script src="js/faces-default.js?v=11"></script>
+    <script src="js/faces.js?v=11"></script>
+    <script src="js/fog.js?v=11"></script>
+    <script src="js/gpu.js?v=11"></script>
+    <script src="js/board.js?v=11"></script>
+    <script src="js/online.js?v=11"></script>
+    <script src="js/game.js?v=11"></script>
 </body>
 </html>

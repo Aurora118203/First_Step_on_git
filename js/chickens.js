@@ -109,7 +109,7 @@
       ringTex = new THREE.CanvasTexture(c);
       ringTex.colorSpace = THREE.SRGBColorSpace;
     }
-    return new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, fog: false, toneMapped: false, transparent: true }));
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, fog: false, toneMapped: false, transparent: true, depthWrite: false }));
   };
 
   class Chicken {
@@ -117,7 +117,7 @@
       const T = TYPES[type];
       this.game = game; this.type = type; this.T = T; this.bush = bush;
       this.hp = this.maxHp = T.hp || 1;
-      this.speed = T.speed * (1 + (game.level - 1) * 0.07) * rand(0.88, 1.12);
+      this.speed = T.speed * (1 + (Math.min(game.level, game.rules.topLevel) - 1) * 0.07) * rand(0.88, 1.12); // từ cấp topLevel thì không nhanh thêm
       this.m = makeModel(type);
       this.root = this.m.root;
       this.pos = this.root.position;
@@ -138,7 +138,7 @@
         this.weak = null; // điểm yếu hiện tại
         this.weakPos = new THREE.Vector3(); this.weakR = 0;
         this.mark = CG.makeTarget();
-        this.mark.visible = false;
+        this.mark.visible = false; this.mark.renderOrder = 6; // vẽ sau sương mù
         game.scene.add(this.mark);
       }
 
@@ -416,6 +416,7 @@
     time:   { icon: '⏱️', color: 0x64d2ff, text: '+6 giây' },
     frenzy: { icon: '🔥', color: 0xff7043, text: 'Đạn vô hạn!' },
     slow:   { icon: '🐌', color: 0xb388ff, text: 'Gà chậm lại!' },
+    fog:    { icon: '🌫️', color: 0xb07be0, text: 'Sương mù! Con vật ở gần bị choáng' },
     // Chỉ có ở chế độ Sinh tồn
     heart:  { icon: '❤️', color: 0xff4d6d, text: '+1 máu' },
     shield: { icon: '🛡️', color: 0x4da3ff, text: 'Khiên: đỡ 1 lần cắn' },
@@ -444,8 +445,8 @@
       if (!eggGeo) { eggGeo = new THREE.SphereGeometry(0.42, 16, 12); eggGeo.scale(1, 1.3, 1); }
       this.root = new THREE.Group();
       this.egg = new THREE.Mesh(eggGeo, new THREE.MeshLambertMaterial({ color: this.P.color, emissive: this.P.color, emissiveIntensity: 0.45 }));
-      this.icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: iconTexture(kind), fog: false }));
-      this.icon.position.y = 1.15;
+      this.icon = new THREE.Sprite(new THREE.SpriteMaterial({ map: iconTexture(kind), fog: false, depthWrite: false }));
+      this.icon.position.y = 1.15; this.icon.renderOrder = 6;
       this.root.add(this.egg, this.icon);
       this.y0 = Math.max(game.world.heightAt(pos.x, pos.z), game.world.WATER_Y) + 1;
       this.root.position.set(pos.x, this.y0, pos.z);

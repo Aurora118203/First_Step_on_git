@@ -1,7 +1,9 @@
 // Hàm dùng chung: số ngẫu nhiên có hạt giống, noise, ghép hình khối.
 (function () {
   'use strict';
+  const trapped = 'CG' in window; // đây là file đầu tiên, có sẵn CG tức là script lạ đã đặt bẫy từ trước
   const CG = (window.CG = window.CG || {});
+  CG.trapped = trapped;
 
   CG.clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   CG.lerp = (a, b, t) => a + (b - a) * t;

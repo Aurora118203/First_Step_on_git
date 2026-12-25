@@ -107,6 +107,7 @@
       stomp: on((t, pos) => tone(out(pos, 0.9), 'sine', 75, 32, t, 0.22, 1)),
       twinkle: on((t, pos) => { const d = out(pos, 0.4); [1318, 1568, 2093, 2637].forEach((f, i) => tone(d, 'triangle', f, f, t + i * 0.07, 0.2, 0.5)); }),
       weak: on((t) => { const d = out(null, 0.3); tone(d, 'triangle', 1500, 2100, t, 0.09, 0.9); tone(d, 'triangle', 2250, 2250, t + 0.07, 0.16, 0.7); }),
+      poof: on((t, pos) => { const d = out(pos, 0.9); hiss(d, 'lowpass', 1800, 240, t, 0.7, 0.9, 0.6); tone(d, 'sine', 210, 60, t, 0.25, 0.7); }),
       jump: on((t) => hiss(out(null, 0.16), 'bandpass', 500, 1300, t, 0.14, 0.8, 0.8)),
       land: on((t) => { const d = out(null, 0.28); tone(d, 'sine', 110, 50, t, 0.1, 0.9); hiss(d, 'lowpass', 900, 300, t, 0.09, 0.5, 0.7); }),
       wade: on((t, pos) => hiss(out(pos, 0.3), 'bandpass', 700, 1500, t, 0.3, 0.8, 0.7)),

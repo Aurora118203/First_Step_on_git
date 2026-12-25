@@ -146,18 +146,27 @@
           `Bắn xa: quá ${R.far} m thì cứ mỗi mét được cộng 1 điểm.`,
           `Bắn liên tiếp: cứ ${R.chainStep} con thì hệ số tăng thêm 1, cao nhất ×${R.maxMult}. Bắn trượt hoặc ${R.comboTime} giây không trúng là mất chuỗi.`,
           `Một phát nhiều con: mỗi con thêm được ${R.multi} điểm, nhân với hệ số.`,
-          `Nếu bạn đã gắn mặt bạn bè: khoảng ${R.faceRate * 100}% gà và rắn mang mặt, bắn trúng được ×${R.face} điểm. Gà trùm luôn mang mặt nhưng điểm như thường.`,
-          `Cứ ${R.level} giây lên một cấp, gà ra dày và chạy nhanh hơn.`
+          `Khoảng ${R.faceRate * 100}% gà và rắn mang mặt, bắn trúng được ×${R.face} điểm. Gà trùm luôn mang mặt nhưng điểm như thường. Đổi hoặc thêm ảnh ở mục Gắn mặt.`,
+          `Cứ ${R.level} giây lên một cấp, gà ra dày và chạy nhanh hơn. Từ cấp ${R.topLevel} gà không nhanh thêm nữa.`
         ])]),
         section('Trứng thưởng (bắn vào trứng để nhận)', [
           el('h3', '', 'Tính giờ'),
           card(P.time.icon, 'Thêm giờ', '', `Cộng ${R.addTime} giây.`),
           card(P.frenzy.icon, 'Đạn vô hạn', '', `Trong ${R.frenzy} giây, bắn không cần nạp.`),
           card(P.slow.icon, 'Gà chậm', '', `Gà chạy chậm lại trong ${R.slow} giây.`),
+          card(P.fog.icon, 'Sương mù', '', 'Tỏa sương quanh bạn. Có ở cả hai chế độ.'),
           el('h3', '', 'Sinh tồn'),
           card(P.heart.icon, 'Máu', '', `Hồi 1 máu, tối đa ${R.hp}.`),
           card(P.shield.icon, 'Khiên', '', `Đỡ trọn 1 lần bị tấn công. Giữ được tối đa ${R.shield} khiên.`),
           card(P.immune.icon, 'Miễn thương', '', `Không mất máu trong ${R.immune} giây.`)
+        ]),
+        section('Sương mù', [
+          card('🍄', 'Nấm khói', '', `${R.fogCaps} cây nấm tím trong khu săn. Bắn vào thì nổ ra đám sương tỏa ra ${R.fogSize} m quanh nấm trong ${R.fogTime} giây, ${R.fogRegrow} giây sau mọc lại.`),
+          lines([
+            `Con vật vào sương bị choáng ${R.fogStun} giây (hiện 💫), rồi chỉ còn ${R.fogSlow * 100}% tốc độ khi còn ở trong.`,
+            'Gà trùm và gà đang bay không bị choáng, chỉ chậm lại.',
+            'Bắn nấm không làm mất chuỗi.'
+          ])
         ]),
         section('Khu săn', [lines([
           'Hàng cọc dây cờ và phao là ranh giới. Bên trong có bãi cát, bãi đá, vài gò đất và một góc hồ.',
@@ -172,7 +181,8 @@
         section('Rắn hoạt động thế nào', [lines([
           'Bụi rung kèm tiếng xì xì là rắn sắp chui ra. Mũi tên đỏ quanh tâm ngắm chỉ hướng con rắn ngoài tầm nhìn.',
           'Tới gần, rắn ngóc đầu một nhịp rồi lao vào cắn, mất 1 máu. Bắn trúng trước lúc đó là an toàn.',
-          'Càng về sau rắn càng nhanh, càng nhiều con cùng lúc.',
+          `Càng về sau rắn càng nhanh và ra càng dày, tối đa ${R.snakes} con cùng lúc. Sau ${clock(R.snakeTop)} rắn không nhanh thêm nữa.`,
+          `Từ phút thứ ${R.waveFrom / 60}, cứ ${R.push} giây dồn dập thì có ${R.rest} giây nghỉ không ra rắn mới.`,
           `Gà trùm cũng có mặt: để nó tới gần mất ${R.bossDmg} máu, hạ được thì hồi ${R.bossHeal} máu. Ở chế độ Tính giờ thì là mất ${R.bossSteal} giây và được ${R.bossTime} giây.`
         ])])
       );

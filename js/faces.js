@@ -1,4 +1,4 @@
-// Gắn ảnh mặt lên gà và rắn. Ảnh được cắt nhỏ và chỉ lưu trong trình duyệt này, không gửi đi đâu.
+// Gắn ảnh mặt lên gà và rắn. Có vài ảnh sẵn (js/faces-default.js). Ảnh người chơi thêm được cắt nhỏ và chỉ lưu trong trình duyệt này, không gửi đi đâu.
 (function () {
   'use strict';
   const CG = window.CG, SIZE = 256, MAX = 8, W = 256, H = 320, CX = 128, CY = 196, R = 104;
@@ -38,15 +38,21 @@
     const ok = (f) => f && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f.img) && ['chicken', 'snake', 'both'].includes(f.on);
     let list = store.get('faces', []);
     list = Array.isArray(list) ? list.filter(ok).slice(0, MAX) : [];
+    // Ảnh có sẵn: người chơi xóa tấm nào thì nhớ tên tấm đó để không hiện lại.
+    const stock = (CG.FACES || []).map((f) => ({ id: f.id, img: f.img, on: 'both' }));
+    let off = store.get('facesOff', []), round = 0;
+    off = Array.isArray(off) ? off.filter((id) => stock.some((f) => f.id === id)) : [];
+    const shown = () => stock.filter((f) => !off.includes(f.id)).concat(list);
     const mats = { chicken: [], boss: [], snake: [] }, shade = new THREE.Color();
 
     // Dựng sẵn texture để không khựng khi con vật xuất hiện.
     function rebuild() {
       for (const k in mats) { mats[k].forEach((m) => { m.map.dispose(); m.dispose(); }); mats[k] = []; }
-      list.forEach((f) => {
+      const now = ++round;
+      shown().forEach((f) => {
         const img = new Image();
         img.onload = () => {
-          if (!list.includes(f)) return;
+          if (now !== round) return; // danh sách đã đổi trong lúc chờ ảnh
           for (const k in mats) if (f.on === 'both' || f.on === (k === 'snake' ? 'snake' : 'chicken')) {
             const map = new THREE.CanvasTexture(paint(img, k));
             map.colorSpace = THREE.SRGBColorSpace;
@@ -59,9 +65,11 @@
     }
     // Trả về false nếu bộ nhớ trình duyệt đầy.
     function save() { store.set('faces', list); return store.get('faces', []).length === list.length; }
+    function hide(ids) { off = ids; store.set('facesOff', off); }
     rebuild();
     return {
-      MAX,
+      MAX, shown,
+      get hidden() { return off.length; },
       get list() { return list; },
       dummy: () => { const c = document.createElement('canvas'), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.Sprite(material(t)); }, // để dựng sẵn shader
       add(img, on) {
@@ -72,8 +80,9 @@
         rebuild();
         return true;
       },
-      remove(f) { list = list.filter((e) => e !== f); save(); rebuild(); },
-      clear() { list = []; save(); rebuild(); },
+      remove(f) { if (f.id) hide(off.concat(f.id)); else { list = list.filter((e) => e !== f); save(); } rebuild(); },
+      clear() { list = []; save(); hide(stock.map((f) => f.id)); rebuild(); },
+      restore() { hide([]); rebuild(); },
       light(dark) { shade.setScalar(1 - dark * 0.35); for (const k in mats) mats[k].forEach((m) => m.color.copy(shade)); },
       // Gà và rắn chỉ thỉnh thoảng mang mặt (bắn được nhiều điểm hơn), Gà trùm thì luôn mang.
       sprite(kind, size) {
@@ -106,15 +115,16 @@
     function show() {
       const box = $('faceList');
       box.textContent = '';
-      faces.list.forEach((f) => {
+      faces.shown().forEach((f) => {
         const d = document.createElement('div'), i = new Image(), b = document.createElement('button');
-        i.src = f.img; i.alt = 'Ảnh đã thêm';
+        i.src = f.img; i.alt = f.id ? 'Ảnh có sẵn' : 'Ảnh đã thêm';
         b.textContent = 'Xóa';
         b.addEventListener('click', () => { faces.remove(f); show(); say('Đã xóa ảnh.'); });
-        d.append(i, { chicken: 'Gà', snake: 'Rắn', both: 'Cả hai' }[f.on], b);
+        d.append(i, f.id ? 'Mặc định' : { chicken: 'Gà', snake: 'Rắn', both: 'Cả hai' }[f.on], b);
         box.append(d);
       });
-      $('faceClear').hidden = !faces.list.length;
+      $('faceClear').hidden = !faces.shown().length;
+      $('faceRestore').hidden = !faces.hidden;
       $('facePick').hidden = faces.list.length >= faces.MAX;
     }
 
@@ -153,6 +163,7 @@
     });
     $('faceCancel').addEventListener('click', () => { reset(); say(''); });
     $('faceClear').addEventListener('click', () => { faces.clear(); show(); say('Đã xóa hết ảnh.'); });
+    $('faceRestore').addEventListener('click', () => { faces.restore(); show(); say('Đã khôi phục ảnh mặc định.'); });
     show();
   };
 })();

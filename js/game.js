@@ -7,11 +7,13 @@
   const ROUND = 60, FOV = 72, ZOOM_FOV = 30, RANGE = 125, EYE = 1.75, WADE = 0.95, JUMP = 6.2, GRAVITY = 17;
   const COMBO_TIME = 4, BOSS_FIRST = 38, BOSS_EVERY = 45, SNAKE_FIRST = 5;
   // Số liệu luật chơi, trang hướng dẫn đọc thẳng từ đây.
-  const RULES = {
+  const RULES = Object.freeze({
     round: ROUND, comboTime: COMBO_TIME, chainStep: 3, maxMult: 5, far: 28, multi: 25, level: 20,
     addTime: 6, frenzy: 7, slow: 6, bossTime: 10, bossSteal: 8,
-    hp: 5, shield: 2, immune: 6, bossDmg: 2, bossHeal: 2, weak: 2, faceRate: 0.1, face: 1.5
-  };
+    hp: 5, shield: 2, immune: 6, bossDmg: 2, bossHeal: 2, weak: 2, faceRate: 0.1, face: 1.5,
+    topLevel: 11, snakeTop: 190, snakes: 6, waveFrom: 120, push: 28, rest: 5, // giới hạn độ khó: gà nhanh tới 3:20, rắn tới 3:10
+    fogCaps: 5, fogSize: 9, fogTime: 6, fogStun: 1, fogSlow: 0.4, fogRegrow: 25
+  });
 
   const store = {
     get(k, d) { try { const v = localStorage.getItem('sanga.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -52,12 +54,27 @@
     state: 'menu', level: 1, chickens: [], pickups: [], score: 0, time: ROUND, elapsed: 0,
     chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: null, faces: CG.createFaces(store, renderer)
   });
+  const fog = (game.fog = CG.createFog(game));
+
+  // Chống can thiệp, chỉ bật trên trang công khai. Góc nhìn, đạn, điểm, máu... chỉ được đổi bên trong các hàm bọc bằng own();
+  // nếu giữa hai lần chạy mà số đã khác đi thì có script bên ngoài sửa, và ván đó không được tính điểm.
+  const LIVE = location.protocol === 'https:';
+  let trapped = LIVE && CG.trapped, spoiled = false, seal = null, depth = 0;
+  const vitals = () => [player.x, player.y, player.z, player.yaw, player.pitch, weapon.ammo, weapon.cd, weapon.MAX, game.mode, game.score, game.hp, game.shield, game.immune, game.time, game.elapsed, game.frenzy, game.slow, game.chain];
+  const own = (fn) => function (...a) {
+    if (LIVE && !depth && seal && (game.state === 'playing' || game.state === 'paused') && vitals().some((v, i) => !Object.is(v, seal[i]))) spoiled = true;
+    depth++;
+    try { return fn(...a); } finally { if (!--depth) seal = LIVE && vitals(); }
+  };
+  // Bỏ các cú chuột, phím, chạm do script giả lập.
+  if (LIVE) ['mousemove', 'mousedown', 'keydown', 'pointerdown', 'pointermove', 'touchstart', 'touchmove'].forEach((n) =>
+    window.addEventListener(n, (e) => { if (!e.isTrusted) e.stopImmediatePropagation(); }, { capture: true, passive: true }));
 
   const keys = {}, touch = { move: null, look: null, mx: 0, my: 0 };
   let zoomOn = false, zoom = 0, shake = 0, lookX = 0, lookY = 0, vx = 0, vz = 0;
   const fire = { mouse: false, left: false, right: false }; // các nguồn đang giữ cò
   let vy = 0, jumpT = 0; // tốc độ nhảy; jumpT nhớ cú bấm Space thêm một chút
-  let atEdge = false, wadeT = 0, spawnT = 0, snakeT = 0, snakeSeen = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
+  let atEdge = false, wadeT = 0, spawnT = 0, snakeT = 0, snakeSeen = false, calm = false, nextBoss = BOSS_FIRST, lastTick = 0, wasLocked = false;
   document.body.classList.toggle('touch', isTouch);
 
   // ---------- Kích thước và chất lượng ----------
@@ -144,11 +161,11 @@
   }
 
   let toastT = 0;
-  function toast(text, cls) {
+  function toast(text, cls, secs) {
     const e = $('toast');
     e.textContent = text;
     e.className = 'show ' + (cls || '');
-    toastT = 1.7;
+    toastT = secs || 1.7;
   }
   const tmp = new THREE.Vector3();
   function popup(pos, text, cls) {
@@ -212,12 +229,12 @@
     return out.sort((a, b) => a.along - b.along);
   }
 
-  function shoot() {
+  const shoot = own(function () {
     if (!weapon.tryFire(game.frenzy > 0)) return;
     aimDir();
     eye.copy(camera.position);
     game.stats.shots++;
-    const eggs = targetsInCone(game.pickups), hits = targetsInCone(game.chickens);
+    const eggs = targetsInCone(game.pickups), hits = targetsInCone(game.chickens), caps = targetsInCone(fog.caps);
 
     right.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
     muzzle.copy(eye).addScaledVector(dir, 1.3).addScaledVector(right, 0.22 * (1 - zoom)).setY(eye.y + dir.y * 1.3 - 0.13);
@@ -236,6 +253,7 @@
     shake = Math.max(shake, 0.25);
 
     if (eggs.length) eggs.forEach((e) => collect(e.c));
+    caps.forEach((e) => fog.burst(e.c));
     if (hits.length) {
       game.stats.hits++;
       let kills = 0;
@@ -251,11 +269,11 @@
         toast(`1 phát ${kills} con! +${bonus}`, 'gold');
       }
       flashCross(kills ? 'kill' : 'hit');
-    } else if (!eggs.length && game.frenzy <= 0) {
+    } else if (!eggs.length && !caps.length && game.frenzy <= 0) {
       game.chain = 0; // bắn trượt là mất chuỗi
-    } else if (eggs.length) flashCross('hit');
+    } else if (eggs.length || caps.length) flashCross('hit');
     for (const c of game.chickens) if (c.alive) { c.scare(); if (c.mark && c.shootable) c.moveWeak(); }
-  }
+  });
 
   function onKill(c, d) {
     const S = game.stats, far = d > RULES.far ? Math.round(d - RULES.far) : 0, snake = c.type === 'snake';
@@ -268,6 +286,7 @@
     S.far = Math.max(S.far, d);
     fx.feathers(c.center, [c.T.body, c.T.wing, c.T.tail], c.type === 'boss' ? 90 : 20);
     popup(c.center, '+' + pts + (lucky ? ` 😀×${RULES.face}` : '') + (far >= 10 ? '  bắn xa ' + Math.round(d) + 'm' : ''), lucky || c.type === 'gold' || c.type === 'boss' ? 'gold' : far >= 10 ? 'far' : '');
+    if (lucky && !store.get('faceTip', false)) { store.set('faceTip', true); toast(`😀 Con mang mặt: ×${RULES.face} điểm! Thêm ảnh bạn bè ở menu`, 'gold', 3.5); }
     if (snake) audio.snakeDie(c.pos); else audio.squawk(c.pos);
     audio.ding(game.chain);
     if (c.type === 'boss') {
@@ -279,8 +298,8 @@
     }
   }
   function choosePickup() {
-    if (!survival()) return Math.random() < Math.max(0.25, 0.6 - game.level * 0.05) ? 'time' : pick(['frenzy', 'slow']);
-    const bag = ['immune'];
+    if (!survival()) return Math.random() < Math.max(0.25, 0.6 - game.level * 0.05) ? 'time' : pick(['frenzy', 'slow', 'fog']);
+    const bag = ['immune', 'fog'];
     if (game.hp < RULES.hp) bag.push('heart', 'heart', 'heart');
     if (game.shield < RULES.shield) bag.push('shield', 'shield');
     return pick(bag);
@@ -290,6 +309,7 @@
     if (p.kind === 'time') game.time += RULES.addTime;
     else if (p.kind === 'frenzy') { game.frenzy = RULES.frenzy; weapon.reset(); }
     else if (p.kind === 'slow') game.slow = RULES.slow;
+    else if (p.kind === 'fog') { fog.cloud(player.x, player.z); audio.poof(player); }
     else if (p.kind === 'heart') heal(1);
     else if (p.kind === 'shield') game.shield = Math.min(RULES.shield, game.shield + 1);
     else game.immune = RULES.immune;
@@ -320,7 +340,14 @@
     c.dispose();
   };
   game.snakeBite = (c) => { damage(1, 'Rắn cắn!'); fx.dust(c.pos, 8); };
-  game.snakeSpeed = () => Math.min(18, 4.6 + game.elapsed * 0.05);
+  // Rắn nhanh dần tới 3 phút 10 giây rồi thôi: từ đó mỗi con ngẫu nhiên 14 đến 18 m/giây, chủ yếu 14 và 15.
+  const TOP_SPEED = [[14, 0.4], [15, 0.35], [16, 0.12], [17, 0.08], [18, 0.05]];
+  game.snakeSpeed = () => {
+    if (game.elapsed < RULES.snakeTop) return (4.6 + game.elapsed * 0.05) * rand(0.92, 1.08);
+    let r = Math.random();
+    for (const [v, p] of TOP_SPEED) if ((r -= p) < 0) return v;
+    return 14;
+  };
   game.snakeHiss = (c) => {
     audio.hiss(c.pos, 1.2);
     popup(end.set(c.pos.x, c.pos.y + 2, c.pos.z), 'xì xì…', 'hiss');
@@ -348,16 +375,23 @@
     game.chickens.push(c);
     return c;
   };
+  // Khoảng cách giữa hai con rắn: rút dần tới 1,2 giây, sau 4 phút thì rất chậm tới 0,7 ở phút thứ 10.
+  const snakeGap = (e) => Math.max(5.4 / (1 + e / 65), lerp(1.2, 0.7, clamp((e - 240) / 360, 0, 1)));
+  // Từ phút thứ 2 rắn ra theo đợt: dồn một lúc rồi cho thở vài giây.
+  const resting = (e) => e >= RULES.waveFrom && (e - RULES.waveFrom) % (RULES.push + RULES.rest) >= RULES.push;
   function snakeSpawner(dt) {
-    if ((snakeT -= dt) > 0) return;
+    snakeT -= dt;
+    const rest = resting(game.elapsed);
+    if (rest !== calm) { calm = rest; toast(rest ? 'Tạm yên…' : 'Đợt rắn mới!', rest ? '' : 'bad'); }
+    if (rest || snakeT > 0) return;
     const out = game.chickens.filter((c) => c.type === 'snake' && c.alive).length;
-    if (out >= Math.min(8, 1 + Math.floor(game.elapsed / 30))) return;
+    if (out >= Math.min(RULES.snakes, 1 + Math.floor(game.elapsed / 30))) return;
     const near = world.bushes.filter((b) => { const d = Math.hypot(b.x - player.x, b.z - player.z); return !b.busy && d > 15 && d < 42; });
     const seen = near.filter((b) => Math.abs(CG.wrapAngle(Math.atan2(-(b.x - player.x), -(b.z - player.z)) - player.yaw)) < 0.8);
     const list = seen.length && Math.random() < 0.75 ? seen : near;
     if (!list.length) return;
     game.chickens.push(new CG.Snake(game, pick(list)));
-    snakeT = Math.max(0.6, 5.4 / (1 + game.elapsed / 65)) * rand(0.8, 1.25);
+    snakeT = snakeGap(game.elapsed) * rand(0.8, 1.25);
   }
   function spawner(dt) {
     if (survival()) snakeSpawner(dt);
@@ -420,6 +454,7 @@
   function clearField() {
     game.chickens.concat(game.pickups).forEach((o) => { if (!o.removed) o.dispose(); });
     game.chickens = []; game.pickups = [];
+    fog.reset();
   }
   function toMenu() { clearField(); game.state = 'menu'; Object.assign(player, { x: 0, z: 0, y: 0, pitch: -0.03 }); refreshMenu(); show('menu'); online.sync(); }
   const LEAD = {
@@ -446,17 +481,17 @@
   }
   window.addEventListener('resize', drawRanks);
 
-  function start() {
-    clearField();
+  const start = own(function () {
+    clearField(); spoiled = false;
     Object.assign(game, { hp: RULES.hp, shield: 0, immune: 0, lastEntry: null, state: 'playing', score: 0, time: ROUND, elapsed: 0, level: 1, chain: 0, chainT: 0, frenzy: 0, slow: 0, stats: { shots: 0, hits: 0, kills: 0, snakes: 0, combo: 0, far: 0 } });
     Object.assign(player, { x: 0, z: 0, y: 0, yaw: -0.12, pitch: -0.03 });
-    spawnT = 0.3; snakeT = SNAKE_FIRST; snakeSeen = false; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = vy = jumpT = 0;
+    spawnT = 0.3; snakeT = SNAKE_FIRST; snakeSeen = calm = false; nextBoss = BOSS_FIRST; lastTick = 0; shake = 0; vx = vz = vy = jumpT = 0;
     world.bushes.forEach((b) => { b.busy = false; });
     weapon.reset(); clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
     toast('Để ý bụi cây rung!');
     online.begin();
-  }
+  });
   function pause() {
     if (game.state !== 'playing') return;
     game.state = 'paused'; clearInput(); show('pause');
@@ -467,13 +502,14 @@
     game.state = 'playing'; clearInput(); audio.init(); show(null); lock(); goFull();
     if (document.activeElement) document.activeElement.blur();
   }
-  function finish() {
+  const finish = own(function () {
     game.state = 'over'; game.time = 0;
     clearInput();
-    const S = game.stats, record = game.score > board.best(game.mode);
+    const voided = spoiled || trapped, S = game.stats, record = !voided && game.score > board.best(game.mode);
     const entry = { n: board.name || 'Bạn', s: game.score, k: S.kills + S.snakes, t: Math.round(game.elapsed), d: Date.now() };
     online.stamp(entry);
-    const rank = board.add(game.mode, entry);
+    const rank = voided ? 0 : board.add(game.mode, entry);
+    $('voided').hidden = !voided;
     game.lastEntry = rank ? entry : null;
     $('overTitle').textContent = survival() ? 'Hết máu!' : 'Hết giờ!';
     $('finalScore').textContent = game.score;
@@ -491,16 +527,16 @@
     const btns = document.querySelectorAll('#gameOver button');
     btns.forEach((b) => { b.disabled = true; });
     setTimeout(() => btns.forEach((b) => { b.disabled = false; }), 700);
-  }
+  });
   Object.assign(game, { start, pause, resume, shoot, finish, show, toMenu, damage, collect });
 
   // ---------- Điều khiển ----------
-  function look(dx, dy, k) {
+  const look = own(function (dx, dy, k) {
     const s = 0.0021 * settings.sens * (k || 1) * (camera.fov / FOV);
     player.yaw -= dx * s;
     player.pitch = clamp(player.pitch - dy * s, -1.3, 1.3);
     lookX += dx * s; lookY += dy * s;
-  }
+  });
   // Trình duyệt trên Windows đôi khi báo một cú di chuột rất lớn dù tay chỉ nhích nhẹ, làm góc nhìn cắm xuống chân.
   // Bỏ cú nhảy đơn lẻ đó (và cú bật ngược lại ngay sau); vẩy chuột nhanh thật thì các cú sau vẫn được nhận.
   const mouse = { avg: 0, first: false, dx: 0, dy: 0 };
@@ -656,7 +692,7 @@
     return go;
   }
 
-  function tick(dt) {
+  const tick = own(function (dt) {
     let moving = false;
     if (game.state === 'playing') {
       game.elapsed += dt;
@@ -673,8 +709,8 @@
       moving = movePlayer(dt);
       if ((fire.mouse || fire.left || fire.right) && weapon.cd <= 0 && (weapon.ammo > 0 || game.frenzy > 0)) shoot();
       spawner(dt);
-      const cdt = dt * (game.slow > 0 ? 0.4 : 1);
-      for (const c of game.chickens) if (!c.removed) c.update(cdt);
+      const pace = game.slow > 0 ? 0.4 : 1;
+      for (const c of game.chickens) if (!c.removed) c.update(dt * Math.min(pace, fog.pace(c, dt)));
       for (const p of game.pickups) if (!p.removed) p.update(dt);
       game.chickens = game.chickens.filter((c) => !c.removed);
       game.pickups = game.pickups.filter((p) => !p.removed);
@@ -684,7 +720,7 @@
 
     if (game.state !== 'paused') {
       applySky();
-      world.update(dt); game.faces.light(world.dark); fx.update(dt); audio.ambient(world.hour);
+      world.update(dt); fog.update(dt); game.faces.light(world.dark); fx.update(dt); audio.ambient(world.hour);
       zoom = lerp(zoom, zoomOn && game.state === 'playing' && !weapon.reloading ? 1 : 0, Math.min(1, dt * 11));
       weapon.update(dt, { zoom, moving, lookX, lookY, frenzy: game.frenzy > 0 });
       shake = Math.max(0, shake - dt * 2.4);
@@ -704,7 +740,7 @@
       drawHud();
       if (survival() ? game.hp <= 0 : game.time <= 0) finish();
     }
-  }
+  });
   game.tick = tick;
 
   function render() {
@@ -737,7 +773,10 @@
     face.position.set(0, 2, -8);
     const mark = CG.makeTarget();
     mark.position.set(1, 2, -8);
-    props.push(snake.root, face, mark);
+    const star = fog.star();
+    star.position.set(-1, 2, -8);
+    props.push(snake.root, face, mark, star);
+    fog.cloud(0, -9); fog.update(0.5);
     const eggs = Object.keys(CG.PICKUPS).map((k, i) => new CG.Pickup(game, k, { x: i - 1, z: -7 }));
     scene.add(...props);
     const hidden = [], culled = [];
@@ -754,6 +793,7 @@
     culled.forEach((o) => { o.frustumCulled = true; });
     scene.remove(...props);
     eggs.forEach((e) => e.dispose());
+    fog.reset();
   }
 
   // Chụp ảnh nhỏ của từng con vật cho trang hướng dẫn, mượn một góc của khung hình chính.
@@ -850,5 +890,5 @@
   $('startBtn').addEventListener('click', endPrime);
   setTimeout(endPrime, 1500);
   requestAnimationFrame(frame);
-  if (location.protocol === 'https:') delete window.CG; // trên trang công khai thì không để lộ game ra bảng F12
+  if (LIVE && !Reflect.deleteProperty(window, 'CG')) trapped = true; // trên trang công khai thì không để lộ game ra bảng F12
 })();
